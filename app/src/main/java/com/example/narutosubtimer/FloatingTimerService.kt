@@ -23,8 +23,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * 前台服务：在游戏画面上显示一个可拖动的替身倒计时悬浮球。
- * 单点头部开始/停止计时，长按复位。球的大小和颜色可在主界面调整，立即生效。
+ * 前台服务：在游戏画面上显示一个可拖动的横向替身倒计时条。
+ * 单击开始/停止计时，长按复位。大小和颜色可在主界面调整，立即生效。
  * 状态来自 TimerCore，自动识别触发时也会同步倒计时。
  */
 class FloatingTimerService : Service(), TimerCore.Listener {
@@ -161,9 +161,10 @@ class FloatingTimerService : Service(), TimerCore.Listener {
 
     private fun makeBackground(): GradientDrawable =
         GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(18).toFloat()
             setColor(color)
-            setStroke(dp(2), 0x99FFFFFF.toInt())
+            setStroke(dp(1), 0x99FFFFFF.toInt())
         }
 
     private fun textColorFor(bg: Int): Int {
@@ -174,9 +175,11 @@ class FloatingTimerService : Service(), TimerCore.Listener {
     private fun showOverlay() {
         overlay = TextView(this).apply {
             gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             background = makeBackground()
             includeFontPadding = false
+            setSingleLine(true)
+            setPadding(dp(10), 0, dp(10), 0)
             setOnTouchListener { _, event -> handleTouch(event) }
         }
 
@@ -188,7 +191,7 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         }
 
         params = WindowManager.LayoutParams(
-            dp(sizeDp),
+            dp(widthDp()),
             dp(sizeDp),
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -209,15 +212,17 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         }
     }
 
+    private fun widthDp(): Int = (sizeDp * 2.3f).toInt().coerceAtLeast(120)
+
     private fun updateOverlayRect() {
-        val size = dp(sizeDp)
-        overlayRect = intArrayOf(params.x, params.y, params.x + size, params.y + size)
+        val w = dp(widthDp())
+        val h = dp(sizeDp)
+        overlayRect = intArrayOf(params.x, params.y, params.x + w, params.y + h)
     }
 
     private fun updateOverlaySize() {
-        val px = dp(sizeDp)
-        params.width = px
-        params.height = px
+        params.width = dp(widthDp())
+        params.height = dp(sizeDp)
         try {
             windowManager.updateViewLayout(overlay, params)
         } catch (_: Exception) {
@@ -299,17 +304,18 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         handler.post {
             if (!::overlay.isInitialized) return@post
             overlay.setTextColor(textColorFor(color))
-            overlay.textSize = (sizeDp * 0.285f).coerceAtLeast(14f)
+            // 正常字体大小：默认约 16sp，随悬浮条大小轻微变化
+            overlay.textSize = (sizeDp * 0.19f).coerceIn(13f, 24f)
             when (TimerCore.mode()) {
                 TimerCore.RUNNING -> {
                     val left = TimerCore.remainMs()
-                    overlay.text = String.format(Locale.US, "%.1f\n秒", left / 1000.0)
+                    overlay.text = String.format(Locale.US, "%.1f 秒", left / 1000.0)
                 }
                 TimerCore.DONE -> {
                     overlay.text = "好了"
                 }
                 else -> {
-                    overlay.text = String.format(Locale.US, "%.0f\n秒", TimerCore.cdSeconds().toDouble())
+                    overlay.text = String.format(Locale.US, "%.0f 秒", TimerCore.cdSeconds().toDouble())
                 }
             }
         }
