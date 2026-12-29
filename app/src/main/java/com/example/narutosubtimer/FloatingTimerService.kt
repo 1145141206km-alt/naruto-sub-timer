@@ -136,7 +136,7 @@ class FloatingTimerService : Service(), TimerCore.Listener {
     private fun showOverlay() {
         overlay = TextView(this).apply {
             gravity = Gravity.CENTER
-            textSize = 22f
+            textSize = 26f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -154,8 +154,8 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         }
 
         params = WindowManager.LayoutParams(
-            dp(72),
-            dp(72),
+            dp(88),
+            dp(88),
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -176,7 +176,7 @@ class FloatingTimerService : Service(), TimerCore.Listener {
     }
 
     private fun updateOverlayRect() {
-        val size = dp(72)
+        val size = dp(88)
         overlayRect = intArrayOf(params.x, params.y, params.x + size, params.y + size)
     }
 
@@ -250,15 +250,18 @@ class FloatingTimerService : Service(), TimerCore.Listener {
             when (TimerCore.mode()) {
                 TimerCore.RUNNING -> {
                     val left = TimerCore.remainMs()
-                    overlay.text = String.format(Locale.US, "%.1f", left / 1000.0)
+                    overlay.text = String.format(Locale.US, "%.1f\n秒", left / 1000.0)
+                    overlay.textSize = 24f
                     overlay.setTextColor(if (left <= 3000L) C_DANGER else C_TEXT)
                 }
                 TimerCore.DONE -> {
                     overlay.text = "好了"
+                    overlay.textSize = 24f
                     overlay.setTextColor(C_GOOD)
                 }
                 else -> {
-                    overlay.text = String.format(Locale.US, "%.0f", TimerCore.cdSeconds().toDouble())
+                    overlay.text = String.format(Locale.US, "%.0f\n秒", TimerCore.cdSeconds().toDouble())
+                    overlay.textSize = 24f
                     overlay.setTextColor(C_ACCENT)
                 }
             }
