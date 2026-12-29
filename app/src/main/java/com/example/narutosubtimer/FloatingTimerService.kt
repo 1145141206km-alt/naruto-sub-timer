@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -14,7 +15,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -24,15 +24,23 @@ import kotlin.math.abs
 
 /**
  * 前台服务：在游戏画面上显示一个可拖动的替身倒计时悬浮球。
- * 单击悬浮球开始/停止计时，长按复位。状态来自 TimerCore，自动识别触发时也会同步倒计时。
+ * 单点头部开始/停止计时，长按复位。球的大小和颜色可在主界面调整，立即生效。
+ * 状态来自 TimerCore，自动识别触发时也会同步倒计时。
  */
 class FloatingTimerService : Service(), TimerCore.Listener {
 
     companion object {
         const val ACTION_STOP = "com.example.narutosubtimer.STOP"
+        const val ACTION_RELOAD = "com.example.narutosubtimer.RELOAD"
         const val KEY_CD = "cd_seconds"
         const val KEY_X = "overlay_x"
         const val KEY_Y = "overlay_y"
+        const val KEY_SIZE = "overlay_size_dp"
+        const val KEY_COLOR = "overlay_color"
+        const val DEFAULT_SIZE = 88
+        const val MIN_SIZE = 56
+        const val MAX_SIZE = 150
+        const val DEFAULT_COLOR = 0xFFFF7A1A.toInt()
         const val DEFAULT_CD = TimerCore.DEFAULT_CD
         const val MIN_CD = TimerCore.MIN_CD
         const val MAX_CD = TimerCore.MAX_CD
@@ -48,16 +56,28 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         /** 悬浮窗在屏幕上的矩形，供自动识别排除这块区域。 */
         fun overlayScreenRect(): IntArray? = overlayRect?.clone()
 
-        private val C_ACCENT = 0xFFFF7A1A.toInt()
+        /** 从任何界面通知正在运行的悬浮窗重新读取大小/颜色。 */
+        fun reloadStyle(context: Context) {
+            if (!isRunning) return
+            try {
+                context.startService(
+                    Intent(context, FloatingTimerService::class.java).setAction(ACTION_RELOAD)
+                )
+            } catch (_: Exception) {
+            }
+        }
+
         private val C_TEXT = 0xFFF4F7FB.toInt()
         private val C_GOOD = 0xFF35D6A4.toInt()
-        private val C_DANGER = 0xFFFF5A52.toInt()
     }
 
     private lateinit var windowManager: WindowManager
     private lateinit var overlay: TextView
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var prefs: android.content.SharedPreferences
+
+    private var sizeDp = DEFAULT_SIZE
+    private var color = DEFAULT_COLOR
 
     private val handler = Handler(Looper.getMainLooper())
     private var downX = 0f
@@ -82,8 +102,14 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createChannel()
         startForeground(NOTI_ID, buildNotification())
+        loadStyle()
         showOverlay()
         TimerCore.addListener(this)
+    }
+
+    private fun loadStyle() {
+        sizeDp = prefs.getInt(KEY_SIZE, DEFAULT_SIZE).coerceIn(MIN_SIZE, MAX_SIZE)
+        color = prefs.getInt(KEY_COLOR, DEFAULT_COLOR)
     }
 
     private fun createChannel() {
@@ -133,16 +159,24 @@ class FloatingTimerService : Service(), TimerCore.Listener {
             .build()
     }
 
+    private fun makeBackground(): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+            setStroke(dp(2), 0x99FFFFFF.toInt())
+        }
+
+    private fun textColorFor(bg: Int): Int {
+        val lum = Color.red(bg) * 0.299 + Color.green(bg) * 0.587 + Color.blue(bg) * 0.114
+        return if (lum > 165.0) 0xFF101418.toInt() else 0xFFFFFFFF.toInt()
+    }
+
     private fun showOverlay() {
         overlay = TextView(this).apply {
             gravity = Gravity.CENTER
-            textSize = 26f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xF2161D28.toInt())
-                setStroke(dp(3), C_ACCENT)
-            }
+            background = makeBackground()
+            includeFontPadding = false
             setOnTouchListener { _, event -> handleTouch(event) }
         }
 
@@ -154,8 +188,8 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         }
 
         params = WindowManager.LayoutParams(
-            dp(88),
-            dp(88),
+            dp(sizeDp),
+            dp(sizeDp),
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -169,15 +203,32 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         try {
             windowManager.addView(overlay, params)
             updateOverlayRect()
-            onTimerChanged()
+            applyOverlayStyle()
         } catch (e: Exception) {
             stopSelf()
         }
     }
 
     private fun updateOverlayRect() {
-        val size = dp(88)
+        val size = dp(sizeDp)
         overlayRect = intArrayOf(params.x, params.y, params.x + size, params.y + size)
+    }
+
+    private fun updateOverlaySize() {
+        val px = dp(sizeDp)
+        params.width = px
+        params.height = px
+        try {
+            windowManager.updateViewLayout(overlay, params)
+        } catch (_: Exception) {
+        }
+        updateOverlayRect()
+    }
+
+    private fun applyOverlayStyle() {
+        if (!::overlay.isInitialized) return
+        overlay.background = makeBackground()
+        onTimerChanged()
     }
 
     private fun handleTouch(event: MotionEvent): Boolean {
@@ -247,22 +298,18 @@ class FloatingTimerService : Service(), TimerCore.Listener {
     override fun onTimerChanged() {
         handler.post {
             if (!::overlay.isInitialized) return@post
+            overlay.setTextColor(textColorFor(color))
+            overlay.textSize = (sizeDp * 0.285f).coerceAtLeast(14f)
             when (TimerCore.mode()) {
                 TimerCore.RUNNING -> {
                     val left = TimerCore.remainMs()
                     overlay.text = String.format(Locale.US, "%.1f\n秒", left / 1000.0)
-                    overlay.textSize = 24f
-                    overlay.setTextColor(if (left <= 3000L) C_DANGER else C_TEXT)
                 }
                 TimerCore.DONE -> {
                     overlay.text = "好了"
-                    overlay.textSize = 24f
-                    overlay.setTextColor(C_GOOD)
                 }
                 else -> {
                     overlay.text = String.format(Locale.US, "%.0f\n秒", TimerCore.cdSeconds().toDouble())
-                    overlay.textSize = 24f
-                    overlay.setTextColor(C_ACCENT)
                 }
             }
         }
@@ -272,9 +319,17 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         (v * resources.displayMetrics.density + 0.5f).toInt()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_RELOAD -> {
+                loadStyle()
+                updateOverlaySize()
+                applyOverlayStyle()
+                return START_STICKY
+            }
         }
         return START_STICKY
     }
