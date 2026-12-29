@@ -156,7 +156,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             setTextColor(C_MUTED)
             textSize = 13f
             gravity = Gravity.CENTER
-            text = "悬浮窗大小：${overlaySize}dp"
+            text = "悬浮条高度：${overlaySize}dp"
         }
         root.addView(sizeLabel, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -169,7 +169,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     overlaySize = progress + FloatingTimerService.MIN_SIZE
-                    sizeLabel.text = "悬浮窗大小：${overlaySize}dp"
+                    sizeLabel.text = "悬浮条高度：${overlaySize}dp"
                     if (fromUser) saveOverlayStyle()
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -394,7 +394,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             }
         }
         if (::sizeLabel.isInitialized) {
-            sizeLabel.text = "悬浮窗大小：${overlaySize}dp"
+            sizeLabel.text = "悬浮条高度：${overlaySize}dp"
         }
         if (::sizeSeek.isInitialized) {
             if (sizeSeek.progress != overlaySize - FloatingTimerService.MIN_SIZE) {
