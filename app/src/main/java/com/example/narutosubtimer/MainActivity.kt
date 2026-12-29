@@ -33,8 +33,8 @@ class MainActivity : Activity(), TimerCore.Listener {
     private lateinit var autoButton: Button
     private lateinit var sizeLabel: TextView
     private lateinit var sizeSeek: SeekBar
+    private lateinit var sideStatus: TextView
     private val sensButtons = arrayOfNulls<Button>(3)
-    private val sideButtons = arrayOfNulls<Button>(2)
     private val colorButtons = ArrayList<Pair<Button, Int>>()
     private lateinit var prefs: SharedPreferences
 
@@ -43,7 +43,6 @@ class MainActivity : Activity(), TimerCore.Listener {
     private var overlayPermAsked = false
     private var overlaySize = FloatingTimerService.DEFAULT_SIZE
     private var overlayColor = FloatingTimerService.DEFAULT_COLOR
-    private var mySideValue = EnemyDetector.SIDE_RIGHT
 
     private val refresher = object : Runnable {
         override fun run() {
@@ -60,7 +59,6 @@ class MainActivity : Activity(), TimerCore.Listener {
         overlaySize = prefs.getInt(FloatingTimerService.KEY_SIZE, FloatingTimerService.DEFAULT_SIZE)
             .coerceIn(FloatingTimerService.MIN_SIZE, FloatingTimerService.MAX_SIZE)
         overlayColor = prefs.getInt(FloatingTimerService.KEY_COLOR, FloatingTimerService.DEFAULT_COLOR)
-        mySideValue = prefs.getInt(AutoDetector.KEY_MY_SIDE, EnemyDetector.SIDE_RIGHT)
         buildUi()
         // 注意：必须在 buildUi() 之后注册监听，addListener 会立刻回调 onTimerChanged()
         TimerCore.addListener(this)
@@ -258,21 +256,13 @@ class MainActivity : Activity(), TimerCore.Listener {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(12) })
 
-        val sideRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        sideStatus = TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
             gravity = Gravity.CENTER
+            text = "我方方位：自动识别蓝圈位置中…"
         }
-        val sideLabels = arrayOf("我方在右（蓝圈）", "我方在左（蓝圈）")
-        for (i in 0 until 2) {
-            val b = Button(this).apply {
-                text = sideLabels[i]
-                textSize = 14f
-                setOnClickListener { setMySide(i) }
-            }
-            sideButtons[i] = b
-            sideRow.addView(b, LinearLayout.LayoutParams(0, dp(40), 1f))
-        }
-        root.addView(sideRow, LinearLayout.LayoutParams(
+        root.addView(sideStatus, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8) })
@@ -352,18 +342,6 @@ class MainActivity : Activity(), TimerCore.Listener {
         }
     }
 
-    private fun setMySide(side: Int) {
-        mySideValue = side
-        prefs.edit().putInt(AutoDetector.KEY_MY_SIDE, side).apply()
-        AutoDetector.setMySide(side)
-        refreshButtons()
-        Toast.makeText(
-            this,
-            if (side == EnemyDetector.SIDE_RIGHT) "已设：我方在右，敌方在左" else "已设：我方在左，敌方在右",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
     private fun setSensitivity(level: Int) {
         sensLevel = level
         prefs.edit().putInt(AutoDetector.KEY_SENS, level).apply()
@@ -427,13 +405,6 @@ class MainActivity : Activity(), TimerCore.Listener {
                 background = roundedBackground(if (sel) C_ACCENT else C_CARD, 10f)
             }
         }
-        for (i in 0 until 2) {
-            val sel = i == mySideValue
-            sideButtons[i]?.apply {
-                setTextColor(if (sel) Color.WHITE else C_TEXT)
-                background = roundedBackground(if (sel) C_ACCENT else C_CARD, 10f)
-            }
-        }
         if (::sizeLabel.isInitialized) {
             sizeLabel.text = "悬浮条高度：${overlaySize}dp"
         }
@@ -460,6 +431,16 @@ class MainActivity : Activity(), TimerCore.Listener {
         }
         val err = AutoDetector.lastError
         val sens = arrayOf("低", "中", "高")[sensLevel]
+        if (::sideStatus.isInitialized) {
+            sideStatus.text = when {
+                !AutoDetector.lastSideDetected || AutoDetector.lastMySide < 0 ->
+                    "我方方位：等待识别蓝圈（蓝圈在哪边，我方就在哪边）"
+                AutoDetector.lastMySide == EnemyDetector.SIDE_RIGHT ->
+                    "我方方位：蓝圈在右 → 我方在右，敌方在左（红圈）"
+                else ->
+                    "我方方位：蓝圈在左 → 我方在左，敌方在右（红圈）"
+            }
+        }
         autoStatus.text = String.format(
             Locale.US,
             "自动识别中·灵敏度%s | 帧数 %d | 采集 %dx%d\n" +
