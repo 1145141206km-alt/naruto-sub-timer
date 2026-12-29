@@ -71,10 +71,12 @@ class AutoDetector private constructor(
             private set
         var lastBlueY = -1f
             private set
+        /** 自动判断出的我方方位：EnemyDetector.SIDE_LEFT / SIDE_RIGHT；未识别出为 -1。 */
+        var lastMySide = -1
+            private set
+        var lastSideDetected = false
+            private set
 
-        fun setMySide(side: Int) {
-            sInstance?.enemy?.mySide = side
-        }
 
         fun setStopListener(l: StopListener?) {
             sStopListener = l
@@ -167,7 +169,6 @@ class AutoDetector private constructor(
             lastBlob = detector.lastBlob
             gameTop = res.top
             gameBottom = res.bottom
-            enemy.mySide = prefs().getInt(KEY_MY_SIDE, EnemyDetector.SIDE_RIGHT)
             val er = enemy.analyze(
                 buf, w, h, plane.rowStride, plane.pixelStride, now,
                 res.top, res.bottom, res.triggered
@@ -181,6 +182,8 @@ class AutoDetector private constructor(
                 lastRedY = er.redY
                 lastBlueX = er.blueX
                 lastBlueY = er.blueY
+                lastMySide = enemy.mySide
+                lastSideDetected = enemy.sideDetected
             }
             if (er.triggered) {
                 lastTriggerAt = now
