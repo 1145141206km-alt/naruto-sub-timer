@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val fixedKeystore = rootProject.file("keystore/naruto-sub-timer.p12")
+
 android {
     namespace = "com.example.narutosubtimer"
     compileSdk = 34
@@ -11,13 +13,31 @@ android {
         applicationId = "com.example.narutosubtimer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
+    }
+
+    signingConfigs {
+        create("fixed") {
+            storeFile = fixedKeystore
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "naruto123"
+            keyAlias = System.getenv("KEY_ALIAS") ?: "naruto"
+            keyPassword = System.getenv("KEY_PASSWORD") ?: "naruto123"
+        }
     }
 
     buildTypes {
+        debug {
+            // 固定签名：每次构建都用仓库里的 keystore，APK 签名保持一致，安装新版本可直接覆盖
+            if (fixedKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("fixed")
+            }
+        }
         release {
             isMinifyEnabled = false
+            if (fixedKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("fixed")
+            }
         }
     }
 
