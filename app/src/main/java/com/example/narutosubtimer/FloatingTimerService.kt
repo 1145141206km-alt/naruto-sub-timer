@@ -212,7 +212,11 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         }
     }
 
-    private fun widthDp(): Int = (sizeDp * 2.3f).toInt().coerceAtLeast(120)
+    private fun widthDp(): Int {
+        val screenDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        val maxWidth = (screenDp - 16f).toInt().coerceAtLeast(96)
+        return (sizeDp * 2.3f).toInt().coerceAtLeast(120).coerceAtMost(maxWidth)
+    }
 
     private fun updateOverlayRect() {
         val w = dp(widthDp())
