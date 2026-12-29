@@ -71,11 +71,22 @@ class AutoDetector private constructor(
             private set
         var lastBlueY = -1f
             private set
-        /** 自动判断出的我方方位：EnemyDetector.SIDE_LEFT / SIDE_RIGHT；未识别出为 -1。 */
+        /** 由名字 OCR 判断出的我方方位：EnemyDetector.SIDE_LEFT / SIDE_RIGHT；未识别出为 -1。 */
         var lastMySide = -1
             private set
         var lastSideDetected = false
             private set
+        var lastOcrLeft = ""
+            private set
+        var lastOcrRight = ""
+            private set
+        var lastOcrRuns = 0L
+            private set
+        const val KEY_MY_NAME = NameSideDetector.KEY_MY_NAME
+
+        fun setMyName(name: String) {
+            NameSideDetector.setMyName(name)
+        }
 
 
         fun setStopListener(l: StopListener?) {
@@ -123,6 +134,7 @@ class AutoDetector private constructor(
 
     private val detector = SmokeDetector()
     private val enemy = EnemyDetector()
+    private val nameSide = NameSideDetector.createIfNeeded(appCtx)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var displayManager: DisplayManager? = null
     private var captureThread: HandlerThread? = null
@@ -169,6 +181,16 @@ class AutoDetector private constructor(
             lastBlob = detector.lastBlob
             gameTop = res.top
             gameBottom = res.bottom
+            val nameSideResult = nameSide.feed(
+                buf, w, h, plane.rowStride, plane.pixelStride,
+                res.top, res.bottom, now
+            )
+            if (nameSideResult >= 0) {
+                enemy.setMySideFromName(nameSideResult)
+            } else if (!enemy.sideDetected) {
+                // 名字还没识别出来时，不要用任何颜色去猜敌我：关闭查克拉方位判定，避免误判
+                enemy.setMySide(-1)
+            }
             val er = enemy.analyze(
                 buf, w, h, plane.rowStride, plane.pixelStride, now,
                 res.top, res.bottom, res.triggered
@@ -182,8 +204,11 @@ class AutoDetector private constructor(
                 lastRedY = er.redY
                 lastBlueX = er.blueX
                 lastBlueY = er.blueY
-                lastMySide = enemy.mySide
+                lastMySide = if (enemy.sideDetected) enemy.mySide else -1
                 lastSideDetected = enemy.sideDetected
+                lastOcrLeft = NameSideDetector.lastLeftText
+                lastOcrRight = NameSideDetector.lastRightText
+                lastOcrRuns = NameSideDetector.ocrRuns
             }
             if (er.triggered) {
                 lastTriggerAt = now
@@ -323,6 +348,7 @@ class AutoDetector private constructor(
             try { projection.stop() } catch (_: Exception) {}
         }
         try { captureThread?.quitSafely() } catch (_: Exception) {}
+        NameSideDetector.destroy()
         if (sInstance === this) sInstance = null
         sStopListener?.onStopped()
     }
