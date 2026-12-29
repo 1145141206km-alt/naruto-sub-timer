@@ -136,8 +136,10 @@ object TimerCore {
     }
 
     private fun notifyListeners() {
-        for (i in listeners.indices.reversed()) {
-            listeners[i].onTimerChanged()
+        // 用快照遍历，避免监听器在回调中增删自己导致 ConcurrentModificationException
+        val snapshot = listeners.toTypedArray()
+        for (l in snapshot) {
+            l.onTimerChanged()
         }
     }
 }
