@@ -180,7 +180,7 @@ class NameSideDetector private constructor() {
                         val text = line.text
                         if (text.isBlank()) continue
                         val box = line.boundingBox
-                        val cx: Float = if (box != null) box.centerX() else ow / 2f
+                        val cx = box?.centerX()?.toFloat() ?: (ow / 2f)
                         if (cx < ow / 2f) sbL.append(text).append(' ') else sbR.append(text).append(' ')
                     }
                 }
