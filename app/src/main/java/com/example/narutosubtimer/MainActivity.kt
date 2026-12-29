@@ -8,54 +8,63 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), TimerCore.Listener {
 
     private lateinit var timeText: TextView
     private lateinit var statusText: TextView
+    private lateinit var autoStatus: TextView
     private lateinit var startButton: Button
     private lateinit var overlayButton: Button
+    private lateinit var autoButton: Button
+    private val sensButtons = arrayOfNulls<Button>(3)
     private lateinit var prefs: SharedPreferences
 
     private val handler = Handler(Looper.getMainLooper())
-    private var endAt = 0L
-    private var running = false
+    private var sensLevel = SmokeDetector.SENS_MID
 
-    private val ticker = object : Runnable {
+    private val refresher = object : Runnable {
         override fun run() {
-            if (!running) return
-            val left = endAt - SystemClock.elapsedRealtime()
-            if (left <= 0L) {
-                running = false
-                timeText.text = String.format(Locale.US, "%.1f", 0.0)
-                statusText.text = "替身已就绪"
-                startButton.text = "开始"
-                return
-            }
-            timeText.text = String.format(Locale.US, "%.1f", left / 1000.0)
-            handler.postDelayed(this, 50L)
+            refreshAutoStatus()
+            handler.postDelayed(this, 500L)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        prefs = getSharedPreferences("sub_timer", MODE_PRIVATE)
+        prefs = TimerCore.prefs(this)
+        TimerCore.attach(this)
+        TimerCore.addListener(this)
+        sensLevel = prefs.getInt(AutoDetector.KEY_SENS, SmokeDetector.SENS_MID)
         buildUi()
         requestNotificationPermissionIfNeeded()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshButtons()
+        refreshAutoStatus()
+        handler.removeCallbacks(refresher)
+        handler.post(refresher)
+        onTimerChanged()
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(refresher)
+        super.onPause()
     }
 
     private fun buildUi() {
@@ -76,7 +85,6 @@ class MainActivity : Activity() {
         root.addView(title)
 
         timeText = TextView(this).apply {
-            text = String.format(Locale.US, "%.1f", cdSeconds().toDouble())
             setTextColor(C_ACCENT)
             textSize = 72f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
@@ -88,7 +96,6 @@ class MainActivity : Activity() {
         ).apply { topMargin = dp(28) })
 
         statusText = TextView(this).apply {
-            text = "替身可用"
             setTextColor(C_MUTED)
             textSize = 16f
             gravity = Gravity.CENTER
@@ -122,25 +129,57 @@ class MainActivity : Activity() {
             dp(56)
         ).apply { topMargin = dp(12) })
 
+        autoButton = Button(this).apply {
+            text = "开启自动识别敌方替身"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            background = roundedBackground(C_AUTO, 14f)
+            setOnClickListener { toggleAutoDetect() }
+        }
+        root.addView(autoButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(56)
+        ).apply { topMargin = dp(12) })
+
+        val sensRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val labels = arrayOf("低", "中", "高")
+        for (i in 0 until 3) {
+            val b = Button(this).apply {
+                text = labels[i]
+                textSize = 16f
+                setOnClickListener { setSensitivity(i) }
+            }
+            sensButtons[i] = b
+            sensRow.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f))
+        }
+        root.addView(sensRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
+
+        autoStatus = TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            text = "自动识别未开启"
+        }
+        root.addView(autoStatus, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+
         setContentView(root)
     }
 
     private fun toggleTimer() {
-        if (running) {
-            running = false
-            handler.removeCallbacks(ticker)
-            endAt = 0L
-            timeText.text = String.format(Locale.US, "%.1f", cdSeconds().toDouble())
-            statusText.text = "已取消"
-            startButton.text = "开始"
-            return
+        if (TimerCore.mode() == TimerCore.RUNNING) {
+            TimerCore.cancel()
+        } else {
+            TimerCore.start(byAuto = false)
         }
-        running = true
-        endAt = SystemClock.elapsedRealtime() + cdSeconds() * 1000L
-        statusText.text = "替身冷却中"
-        startButton.text = "停止"
-        handler.removeCallbacks(ticker)
-        handler.post(ticker)
     }
 
     private fun toggleOverlay() {
@@ -157,15 +196,66 @@ class MainActivity : Activity() {
         val intent = Intent(this, FloatingTimerService::class.java)
         if (FloatingTimerService.isRunning) {
             stopService(intent)
-            overlayButton.text = "开启悬浮窗"
         } else {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
             } else {
                 startService(intent)
             }
-            overlayButton.text = "关闭悬浮窗"
         }
+        refreshButtons()
+    }
+
+    private fun toggleAutoDetect() {
+        if (AutoDetectService.isRunning) {
+            val i = Intent(this, AutoDetectService::class.java)
+            i.action = AutoDetectService.ACTION_AUTO_STOP
+            startService(i)
+            refreshButtons()
+            return
+        }
+        val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (mpm == null) {
+            Toast.makeText(this, "这台手机不支持录屏识别", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
+        } catch (e: Exception) {
+            Toast.makeText(this, "打不开录屏授权页", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun setSensitivity(level: Int) {
+        sensLevel = level
+        prefs.edit().putInt(AutoDetector.KEY_SENS, level).apply()
+        AutoDetector.setSensitivity(level)
+        refreshButtons()
+        Toast.makeText(this, "灵敏度已设为" + arrayOf("低", "中", "高")[level], Toast.LENGTH_SHORT).show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PROJECTION) return
+        if (resultCode != RESULT_OK || data == null) {
+            Toast.makeText(this, "没有授权录屏，自动识别没开启", Toast.LENGTH_SHORT).show()
+            refreshButtons()
+            return
+        }
+        val i = Intent(this, AutoDetectService::class.java).apply {
+            action = AutoDetectService.ACTION_AUTO_START
+            putExtra(AutoDetectService.EXTRA_RESULT_CODE, resultCode)
+            putExtra(AutoDetectService.EXTRA_RESULT_DATA, data)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i)
+            else startService(i)
+            Toast.makeText(this, "自动识别已开启，回游戏里打吧", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "启动失败：" + e.message, Toast.LENGTH_LONG).show()
+        }
+        handler.postDelayed({ refreshButtons(); refreshAutoStatus() }, 600)
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -177,9 +267,63 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun cdSeconds(): Int =
-        prefs.getInt(FloatingTimerService.KEY_CD, FloatingTimerService.DEFAULT_CD)
-            .coerceIn(FloatingTimerService.MIN_CD, FloatingTimerService.MAX_CD)
+    private fun refreshButtons() {
+        overlayButton.text = if (FloatingTimerService.isRunning) "关闭悬浮窗" else "开启悬浮窗"
+        autoButton.text =
+            if (AutoDetectService.isRunning) "关闭自动识别" else "开启自动识别敌方替身"
+        for (i in 0 until 3) {
+            val sel = i == sensLevel
+            sensButtons[i]?.apply {
+                setTextColor(if (sel) Color.WHITE else C_TEXT)
+                background = roundedBackground(if (sel) C_ACCENT else C_CARD, 10f)
+            }
+        }
+    }
+
+    private fun refreshAutoStatus() {
+        if (!AutoDetectService.isRunning) {
+            autoStatus.text = "自动识别未开启（点上方按钮开启录屏识别）"
+            return
+        }
+        val err = AutoDetector.lastError
+        val sens = arrayOf("低", "中", "高")[sensLevel]
+        autoStatus.text = String.format(
+            Locale.US,
+            "自动识别中·灵敏度%s | 帧数 %d\n采集 %dx%d | 白雾 %.1f%% | 触发 %d 次%s",
+            sens,
+            AutoDetector.frameCount,
+            AutoDetector.captureW,
+            AutoDetector.captureH,
+            AutoDetector.lastWhite * 100f,
+            if (AutoDetector.lastTriggerAt > 0) 1 else 0,
+            if (err != null) " | 错误 $err" else ""
+        )
+    }
+
+    override fun onTimerChanged() {
+        when (TimerCore.mode()) {
+            TimerCore.RUNNING -> {
+                val left = TimerCore.remainMs()
+                timeText.text = String.format(Locale.US, "%.1f", left / 1000.0)
+                timeText.setTextColor(if (TimerCore.lastStartByAuto) C_ACCENT else C_TEXT)
+                statusText.text =
+                    if (TimerCore.lastStartByAuto) "敌方已使用替身，自动倒计时中" else "替身冷却中"
+                startButton.text = "停止"
+            }
+            TimerCore.DONE -> {
+                timeText.text = String.format(Locale.US, "%.1f", 0.0)
+                timeText.setTextColor(C_GOOD)
+                statusText.text = "替身已冷却完毕"
+                startButton.text = "开始"
+            }
+            else -> {
+                timeText.text = String.format(Locale.US, "%.0f", TimerCore.cdSeconds().toDouble())
+                timeText.setTextColor(C_ACCENT)
+                statusText.text = if (TimerCore.lastStartByAuto) "已复位" else "替身可用"
+                startButton.text = "开始"
+            }
+        }
+    }
 
     private fun roundedBackground(color: Int, radiusDp: Float): GradientDrawable =
         GradientDrawable().apply {
@@ -191,16 +335,19 @@ class MainActivity : Activity() {
         (v * resources.displayMetrics.density + 0.5f).toInt()
 
     override fun onDestroy() {
-        running = false
         handler.removeCallbacksAndMessages(null)
+        TimerCore.removeListener(this)
         super.onDestroy()
     }
 
     companion object {
-        private val C_BG = 0xFF0B0F15.toInt()
-        private val C_CARD = 0xFF1A2230.toInt()
-        private val C_ACCENT = 0xFFFF7A1A.toInt()
-        private val C_TEXT = 0xFFF4F7FB.toInt()
-        private val C_MUTED = 0xFF8B97AA.toInt()
+        private const val REQ_PROJECTION = 41
+        private const val C_BG = 0xFF0B0F15.toInt()
+        private const val C_CARD = 0xFF1A2230.toInt()
+        private const val C_ACCENT = 0xFFFF7A1A.toInt()
+        private const val C_AUTO = 0xFF2E7D5B.toInt()
+        private const val C_TEXT = 0xFFF4F7FB.toInt()
+        private const val C_MUTED = 0xFF8B97AA.toInt()
+        private const val C_GOOD = 0xFF35D6A4.toInt()
     }
 }
