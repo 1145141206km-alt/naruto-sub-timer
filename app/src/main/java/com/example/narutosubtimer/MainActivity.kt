@@ -278,7 +278,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             textSize = 15f
             setTextColor(C_TEXT)
             setHintTextColor(C_MUTED)
-            singleLine = true
+            isSingleLine = true
         }
         val saveNameBtn = Button(this).apply {
             text = "保存"
