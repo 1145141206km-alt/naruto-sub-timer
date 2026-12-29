@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
@@ -30,12 +31,17 @@ class MainActivity : Activity(), TimerCore.Listener {
     private lateinit var startButton: Button
     private lateinit var overlayButton: Button
     private lateinit var autoButton: Button
+    private lateinit var sizeLabel: TextView
+    private lateinit var sizeSeek: SeekBar
     private val sensButtons = arrayOfNulls<Button>(3)
+    private val colorButtons = ArrayList<Pair<Button, Int>>()
     private lateinit var prefs: SharedPreferences
 
     private val handler = Handler(Looper.getMainLooper())
     private var sensLevel = SmokeDetector.SENS_MID
     private var overlayPermAsked = false
+    private var overlaySize = FloatingTimerService.DEFAULT_SIZE
+    private var overlayColor = FloatingTimerService.DEFAULT_COLOR
 
     private val refresher = object : Runnable {
         override fun run() {
@@ -49,6 +55,9 @@ class MainActivity : Activity(), TimerCore.Listener {
         prefs = TimerCore.prefs(this)
         TimerCore.attach(this)
         sensLevel = prefs.getInt(AutoDetector.KEY_SENS, SmokeDetector.SENS_MID)
+        overlaySize = prefs.getInt(FloatingTimerService.KEY_SIZE, FloatingTimerService.DEFAULT_SIZE)
+            .coerceIn(FloatingTimerService.MIN_SIZE, FloatingTimerService.MAX_SIZE)
+        overlayColor = prefs.getInt(FloatingTimerService.KEY_COLOR, FloatingTimerService.DEFAULT_COLOR)
         buildUi()
         // 注意：必须在 buildUi() 之后注册监听，addListener 会立刻回调 onTimerChanged()
         TimerCore.addListener(this)
@@ -142,6 +151,79 @@ class MainActivity : Activity(), TimerCore.Listener {
             dp(56)
         ).apply { topMargin = dp(12) })
 
+        // 悬浮窗大小与颜色设置
+        sizeLabel = TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            text = "悬浮窗大小：${overlaySize}dp"
+        }
+        root.addView(sizeLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(14) })
+
+        sizeSeek = SeekBar(this).apply {
+            max = FloatingTimerService.MAX_SIZE - FloatingTimerService.MIN_SIZE
+            progress = overlaySize - FloatingTimerService.MIN_SIZE
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    overlaySize = progress + FloatingTimerService.MIN_SIZE
+                    sizeLabel.text = "悬浮窗大小：${overlaySize}dp"
+                    if (fromUser) saveOverlayStyle()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        root.addView(sizeSeek, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        val colorTitle = TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            text = "悬浮窗颜色"
+        }
+        root.addView(colorTitle, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+
+        val colorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val palette = intArrayOf(
+            0xFFFF7A1A.toInt(), // 橙
+            0xFFFF5A52.toInt(), // 红
+            0xFF35D6A4.toInt(), // 绿
+            0xFF3D9BFF.toInt(), // 蓝
+            0xFFB56BFF.toInt(), // 紫
+            0xFFFFD84D.toInt(), // 黄
+            0xFFF4F7FB.toInt(), // 白
+            0xFF161D28.toInt()  // 黑
+        )
+        for (c in palette) {
+            val b = Button(this).apply {
+                text = ""
+                background = roundedBackground(c, 18f)
+                setOnClickListener {
+                    overlayColor = c
+                    saveOverlayStyle()
+                    refreshButtons()
+                }
+            }
+            colorButtons.add(b to c)
+            colorRow.addView(b, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        root.addView(colorRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4) })
+
         autoButton = Button(this).apply {
             text = "开启自动识别敌方替身"
             setTextColor(Color.WHITE)
@@ -185,6 +267,14 @@ class MainActivity : Activity(), TimerCore.Listener {
         ).apply { topMargin = dp(10) })
 
         setContentView(root)
+    }
+
+    private fun saveOverlayStyle() {
+        prefs.edit()
+            .putInt(FloatingTimerService.KEY_SIZE, overlaySize)
+            .putInt(FloatingTimerService.KEY_COLOR, overlayColor)
+            .apply()
+        FloatingTimerService.reloadStyle(this)
     }
 
     private fun toggleTimer() {
@@ -302,6 +392,23 @@ class MainActivity : Activity(), TimerCore.Listener {
                 setTextColor(if (sel) Color.WHITE else C_TEXT)
                 background = roundedBackground(if (sel) C_ACCENT else C_CARD, 10f)
             }
+        }
+        if (::sizeLabel.isInitialized) {
+            sizeLabel.text = "悬浮窗大小：${overlaySize}dp"
+        }
+        if (::sizeSeek.isInitialized) {
+            if (sizeSeek.progress != overlaySize - FloatingTimerService.MIN_SIZE) {
+                sizeSeek.progress = overlaySize - FloatingTimerService.MIN_SIZE
+            }
+        }
+        for ((btn, c) in colorButtons) {
+            val sel = c == overlayColor
+            val d = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(c)
+                if (sel) setStroke(dp(3), 0xFFFFFFFF.toInt()) else setStroke(dp(1), 0x55FFFFFF)
+            }
+            btn.background = d
         }
     }
 
