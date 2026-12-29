@@ -32,6 +32,7 @@ class AutoDetector private constructor(
         private const val MAX_SIDE = 1280
         private const val MIN_FRAME_GAP_MS = 50L
         const val KEY_SENS = "sensitivity"
+        const val KEY_MY_SIDE = "my_side"
 
         private var sInstance: AutoDetector? = null
         private var sStopListener: StopListener? = null
@@ -54,6 +55,26 @@ class AutoDetector private constructor(
             private set
         var captureH = 0
             private set
+        var lastEnemyScore = 0
+            private set
+        var lastEnemyReason = ""
+            private set
+        var lastChakraL = 0
+            private set
+        var lastChakraR = 0
+            private set
+        var lastRedX = -1f
+            private set
+        var lastRedY = -1f
+            private set
+        var lastBlueX = -1f
+            private set
+        var lastBlueY = -1f
+            private set
+
+        fun setMySide(side: Int) {
+            sInstance?.enemy?.mySide = side
+        }
 
         fun setStopListener(l: StopListener?) {
             sStopListener = l
@@ -99,6 +120,7 @@ class AutoDetector private constructor(
     }
 
     private val detector = SmokeDetector()
+    private val enemy = EnemyDetector()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var displayManager: DisplayManager? = null
     private var captureThread: HandlerThread? = null
@@ -145,7 +167,22 @@ class AutoDetector private constructor(
             lastBlob = detector.lastBlob
             gameTop = res.top
             gameBottom = res.bottom
-            if (res.triggered) {
+            enemy.mySide = prefs().getInt(KEY_MY_SIDE, EnemyDetector.SIDE_RIGHT)
+            val er = enemy.analyze(
+                buf, w, h, plane.rowStride, plane.pixelStride, now,
+                res.top, res.bottom, res.triggered
+            )
+            if (er.valid) {
+                lastEnemyScore = er.score
+                lastEnemyReason = er.reason
+                lastChakraL = er.chakraLeft
+                lastChakraR = er.chakraRight
+                lastRedX = er.redX
+                lastRedY = er.redY
+                lastBlueX = er.blueX
+                lastBlueY = er.blueY
+            }
+            if (er.triggered) {
                 lastTriggerAt = now
                 mainHandler.post(triggerRun)
             }
