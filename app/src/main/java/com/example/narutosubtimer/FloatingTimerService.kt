@@ -164,7 +164,6 @@ class FloatingTimerService : Service(), TimerCore.Listener {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(18).toFloat()
             setColor(color)
-            setStroke(dp(1), 0x99FFFFFF.toInt())
         }
 
     private fun textColorFor(bg: Int): Int {
