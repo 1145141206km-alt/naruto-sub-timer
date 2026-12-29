@@ -35,6 +35,7 @@ class MainActivity : Activity(), TimerCore.Listener {
 
     private val handler = Handler(Looper.getMainLooper())
     private var sensLevel = SmokeDetector.SENS_MID
+    private var overlayPermAsked = false
 
     private val refresher = object : Runnable {
         override fun run() {
@@ -61,6 +62,17 @@ class MainActivity : Activity(), TimerCore.Listener {
         handler.removeCallbacks(refresher)
         handler.post(refresher)
         onTimerChanged()
+        // 用户刚从“允许悬浮窗”页面返回：自动打开悬浮窗
+        if (overlayPermAsked && Settings.canDrawOverlays(this) && !FloatingTimerService.isRunning) {
+            overlayPermAsked = false
+            val intent = Intent(this, FloatingTimerService::class.java)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
+                else startService(intent)
+            } catch (_: Exception) {
+            }
+            handler.postDelayed({ refreshButtons() }, 300)
+        }
     }
 
     override fun onPause() {
@@ -185,6 +197,7 @@ class MainActivity : Activity(), TimerCore.Listener {
 
     private fun toggleOverlay() {
         if (!Settings.canDrawOverlays(this)) {
+            overlayPermAsked = true
             Toast.makeText(this, "请先允许悬浮窗权限", Toast.LENGTH_SHORT).show()
             startActivity(
                 Intent(
@@ -255,6 +268,17 @@ class MainActivity : Activity(), TimerCore.Listener {
             Toast.makeText(this, "自动识别已开启，回游戏里打吧", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "启动失败：" + e.message, Toast.LENGTH_LONG).show()
+        }
+        // 自动识别开启后，顺便打开屏幕悬浮窗显示替身剩余时间
+        if (Settings.canDrawOverlays(this) && !FloatingTimerService.isRunning) {
+            val overlayIntent = Intent(this, FloatingTimerService::class.java)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(overlayIntent)
+                else startService(overlayIntent)
+            } catch (_: Exception) {
+            }
+        } else if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "建议允许悬浮窗权限，才能在游戏画面上看到剩余时间", Toast.LENGTH_LONG).show()
         }
         handler.postDelayed({ refreshButtons(); refreshAutoStatus() }, 600)
     }
