@@ -7,8 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -17,7 +17,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
 import java.util.Locale
@@ -25,9 +24,35 @@ import kotlin.math.abs
 
 /**
  * 前台服务：在游戏画面上显示一个可拖动的替身倒计时悬浮球。
- * 单击悬浮球开始/停止计时，长按复位。
+ * 单击悬浮球开始/停止计时，长按复位。状态来自 TimerCore，自动识别触发时也会同步倒计时。
  */
-class FloatingTimerService : Service() {
+class FloatingTimerService : Service(), TimerCore.Listener {
+
+    companion object {
+        const val ACTION_STOP = "com.example.narutosubtimer.STOP"
+        const val KEY_CD = "cd_seconds"
+        const val KEY_X = "overlay_x"
+        const val KEY_Y = "overlay_y"
+        const val DEFAULT_CD = TimerCore.DEFAULT_CD
+        const val MIN_CD = TimerCore.MIN_CD
+        const val MAX_CD = TimerCore.MAX_CD
+        private const val CHANNEL_ID = "sub_timer_overlay"
+        private const val NOTI_ID = 1001
+
+        @Volatile
+        var isRunning = false
+            private set
+
+        private var overlayRect: IntArray? = null
+
+        /** 悬浮窗在屏幕上的矩形，供自动识别排除这块区域。 */
+        fun overlayScreenRect(): IntArray? = overlayRect?.clone()
+
+        private val C_ACCENT = 0xFFFF7A1A.toInt()
+        private val C_TEXT = 0xFFF4F7FB.toInt()
+        private val C_GOOD = 0xFF35D6A4.toInt()
+        private val C_DANGER = 0xFFFF5A52.toInt()
+    }
 
     private lateinit var windowManager: WindowManager
     private lateinit var overlay: TextView
@@ -35,9 +60,6 @@ class FloatingTimerService : Service() {
     private lateinit var prefs: android.content.SharedPreferences
 
     private val handler = Handler(Looper.getMainLooper())
-    private var endAt = 0L
-    private var running = false
-
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -47,23 +69,7 @@ class FloatingTimerService : Service() {
 
     private val longPressRunnable = Runnable {
         longPressed = true
-        resetTimer()
-    }
-
-    private val ticker = object : Runnable {
-        override fun run() {
-            if (!running) return
-            val left = endAt - SystemClock.elapsedRealtime()
-            if (left <= 0L) {
-                running = false
-                overlay.text = "好了"
-                overlay.setTextColor(C_GOOD)
-                return
-            }
-            overlay.text = String.format(Locale.US, "%.1f", left / 1000.0)
-            overlay.setTextColor(if (left <= 3000L) C_DANGER else C_TEXT)
-            handler.postDelayed(this, 50L)
-        }
+        TimerCore.cancel()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -71,7 +77,9 @@ class FloatingTimerService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
-        prefs = getSharedPreferences("sub_timer", MODE_PRIVATE)
+        prefs = getSharedPreferences("sub_timer", Context.MODE_PRIVATE)
+        TimerCore.attach(this)
+        TimerCore.addListener(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createChannel()
         startForeground(NOTI_ID, buildNotification())
@@ -128,17 +136,12 @@ class FloatingTimerService : Service() {
     private fun showOverlay() {
         overlay = TextView(this).apply {
             gravity = Gravity.CENTER
-            setTextColor(C_ACCENT)
             textSize = 22f
-            typeface = android.graphics.Typeface.create(
-                "sans-serif-condensed",
-                android.graphics.Typeface.BOLD
-            )
-            text = String.format(Locale.US, "%.0f", cdSeconds().toDouble())
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0xF2161D28.toInt())
-                setStroke(dp(3), 0xFFFF7A1A.toInt())
+                setStroke(dp(3), C_ACCENT)
             }
             setOnTouchListener { _, event -> handleTouch(event) }
         }
@@ -165,9 +168,16 @@ class FloatingTimerService : Service() {
 
         try {
             windowManager.addView(overlay, params)
+            updateOverlayRect()
+            onTimerChanged()
         } catch (e: Exception) {
             stopSelf()
         }
+    }
+
+    private fun updateOverlayRect() {
+        val size = dp(72)
+        overlayRect = intArrayOf(params.x, params.y, params.x + size, params.y + size)
     }
 
     private fun handleTouch(event: MotionEvent): Boolean {
@@ -196,6 +206,7 @@ class FloatingTimerService : Service() {
                         windowManager.updateViewLayout(overlay, params)
                     } catch (_: Exception) {
                     }
+                    updateOverlayRect()
                 }
                 return true
             }
@@ -207,7 +218,7 @@ class FloatingTimerService : Service() {
                         .putInt(KEY_Y, params.y)
                         .apply()
                 } else if (!longPressed) {
-                    if (running) stopTimer() else startTimer()
+                    toggleTimer()
                 }
                 return true
             }
@@ -225,29 +236,34 @@ class FloatingTimerService : Service() {
         }
     }
 
-    private fun startTimer() {
-        running = true
-        endAt = SystemClock.elapsedRealtime() + cdSeconds() * 1000L
-        overlay.setTextColor(C_TEXT)
-        handler.removeCallbacks(ticker)
-        handler.post(ticker)
+    private fun toggleTimer() {
+        if (TimerCore.mode() == TimerCore.RUNNING) {
+            TimerCore.cancel()
+        } else {
+            TimerCore.start(byAuto = false)
+        }
     }
 
-    private fun stopTimer() {
-        running = false
-        handler.removeCallbacks(ticker)
-        resetTimer()
+    override fun onTimerChanged() {
+        handler.post {
+            if (!::overlay.isInitialized) return@post
+            when (TimerCore.mode()) {
+                TimerCore.RUNNING -> {
+                    val left = TimerCore.remainMs()
+                    overlay.text = String.format(Locale.US, "%.1f", left / 1000.0)
+                    overlay.setTextColor(if (left <= 3000L) C_DANGER else C_TEXT)
+                }
+                TimerCore.DONE -> {
+                    overlay.text = "好了"
+                    overlay.setTextColor(C_GOOD)
+                }
+                else -> {
+                    overlay.text = String.format(Locale.US, "%.0f", TimerCore.cdSeconds().toDouble())
+                    overlay.setTextColor(C_ACCENT)
+                }
+            }
+        }
     }
-
-    private fun resetTimer() {
-        running = false
-        handler.removeCallbacks(ticker)
-        overlay.text = String.format(Locale.US, "%.0f", cdSeconds().toDouble())
-        overlay.setTextColor(C_ACCENT)
-    }
-
-    private fun cdSeconds(): Int =
-        prefs.getInt(KEY_CD, DEFAULT_CD).coerceIn(MIN_CD, MAX_CD)
 
     private fun dp(v: Int): Int =
         (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -262,7 +278,9 @@ class FloatingTimerService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        TimerCore.removeListener(this)
         handler.removeCallbacksAndMessages(null)
+        overlayRect = null
         try {
             if (::overlay.isInitialized) {
                 windowManager.removeView(overlay)
@@ -272,24 +290,4 @@ class FloatingTimerService : Service() {
         super.onDestroy()
     }
 
-    companion object {
-        const val ACTION_STOP = "com.example.narutosubtimer.STOP"
-        const val KEY_CD = "cd_seconds"
-        const val KEY_X = "overlay_x"
-        const val KEY_Y = "overlay_y"
-        const val DEFAULT_CD = 15
-        const val MIN_CD = 5
-        const val MAX_CD = 30
-        private const val CHANNEL_ID = "sub_timer_overlay"
-        private const val NOTI_ID = 1001
-
-        @Volatile
-        var isRunning: Boolean = false
-            private set
-
-        private val C_ACCENT = 0xFFFF7A1A.toInt()
-        private val C_TEXT = 0xFFF4F7FB.toInt()
-        private val C_GOOD = 0xFF35D6A4.toInt()
-        private val C_DANGER = 0xFFFF5A52.toInt()
-    }
 }
