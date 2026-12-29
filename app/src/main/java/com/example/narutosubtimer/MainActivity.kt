@@ -47,9 +47,10 @@ class MainActivity : Activity(), TimerCore.Listener {
         super.onCreate(savedInstanceState)
         prefs = TimerCore.prefs(this)
         TimerCore.attach(this)
-        TimerCore.addListener(this)
         sensLevel = prefs.getInt(AutoDetector.KEY_SENS, SmokeDetector.SENS_MID)
         buildUi()
+        // 注意：必须在 buildUi() 之后注册监听，addListener 会立刻回调 onTimerChanged()
+        TimerCore.addListener(this)
         requestNotificationPermissionIfNeeded()
     }
 
@@ -301,6 +302,7 @@ class MainActivity : Activity(), TimerCore.Listener {
     }
 
     override fun onTimerChanged() {
+        if (!::timeText.isInitialized || !::statusText.isInitialized || !::startButton.isInitialized) return
         when (TimerCore.mode()) {
             TimerCore.RUNNING -> {
                 val left = TimerCore.remainMs()
