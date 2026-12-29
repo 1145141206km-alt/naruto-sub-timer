@@ -39,8 +39,14 @@ class EnemyDetector {
         val blueY: Float
     )
 
-    /** 我方在 HUD 的哪一边：SIDE_LEFT / SIDE_RIGHT。敌方在另一边。 */
+    /** 我方在 HUD 的哪一边：SIDE_LEFT / SIDE_RIGHT。由蓝圈位置自动判定，敌方在另一边。 */
     var mySide: Int = SIDE_RIGHT
+        private set
+    /** 是否已经从画面里的蓝圈判断出我方方位。 */
+    var sideDetected: Boolean = false
+        private set
+    private var sideCand = -1
+    private var sideCandCount = 0
 
     private var lastSmokeAt = NEVER
     private var lastChakraDropLAt = NEVER
@@ -119,6 +125,10 @@ class EnemyDetector {
         lastBlueAt = NEVER
         hudValidFrames = 0
         frameCount = 0
+        sideDetected = false
+        sideCand = -1
+        sideCandCount = 0
+        mySide = SIDE_RIGHT
         lastReason = ""
         lastScore = 0
     }
@@ -262,6 +272,9 @@ class EnemyDetector {
         val redOk = redComp != null && redComp.area >= 20
         val blueOk = blueComp != null && blueComp.area >= 20
 
+        // 自动判断我方方位：蓝圈（我方）在哪一边，敌人在另一边，不固定左右
+        updateMySideFromRings(redOk, blueOk, redX, blueX, width.toFloat())
+
         if (redOk) {
             if (lastRedAt > NEVER && nowMs - lastRedAt <= 900L) {
                 val dist = hypot((redX - lastRedX).toDouble(), (redY - lastRedY).toDouble())
@@ -385,6 +398,33 @@ class EnemyDetector {
             lastLogAt = NEVER
         }
         return Result(true, triggered, reason, cL, cR, score, redX, redY, blueX, blueY)
+    }
+
+    /**
+     * 根据蓝圈/红圈的相对位置自动判断敌我：
+     * - 蓝圈在左半场或红圈左边 → 我方在左，敌方在右；
+     * - 蓝圈在右半场或红圈右边 → 我方在右，敌方在左。
+     * 连续 3 帧一致才切换，避免角色重叠时左右乱跳。
+     */
+    private fun updateMySideFromRings(redOk: Boolean, blueOk: Boolean, redX: Float, blueX: Float, width: Float) {
+        if (!blueOk || width <= 0f) return
+        val side = if (redOk && kotlin.math.abs(redX - blueX) > width * 0.10f) {
+            if (blueX < redX) SIDE_LEFT else SIDE_RIGHT
+        } else {
+            if (blueX < width * 0.5f) SIDE_LEFT else SIDE_RIGHT
+        }
+        if (side != sideCand) {
+            sideCand = side
+            sideCandCount = 1
+        } else {
+            sideCandCount++
+        }
+        if (sideCandCount >= 3) {
+            if (!sideDetected || mySide != side) {
+                mySide = side
+                sideDetected = true
+            }
+        }
     }
 
     private fun updateChakraStability(cL: Int, cR: Int, nowMs: Long) {
