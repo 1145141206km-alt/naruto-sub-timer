@@ -1,0 +1,1 @@
+# signing keystore is committed on purpose so CI and local builds share the same signature
