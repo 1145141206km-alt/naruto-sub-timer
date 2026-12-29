@@ -17,6 +17,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -34,6 +35,7 @@ class MainActivity : Activity(), TimerCore.Listener {
     private lateinit var sizeLabel: TextView
     private lateinit var sizeSeek: SeekBar
     private lateinit var sideStatus: TextView
+    private lateinit var nameInput: EditText
     private val sensButtons = arrayOfNulls<Button>(3)
     private val colorButtons = ArrayList<Pair<Button, Int>>()
     private lateinit var prefs: SharedPreferences
@@ -43,6 +45,7 @@ class MainActivity : Activity(), TimerCore.Listener {
     private var overlayPermAsked = false
     private var overlaySize = FloatingTimerService.DEFAULT_SIZE
     private var overlayColor = FloatingTimerService.DEFAULT_COLOR
+    private var myName = ""
 
     private val refresher = object : Runnable {
         override fun run() {
@@ -59,6 +62,7 @@ class MainActivity : Activity(), TimerCore.Listener {
         overlaySize = prefs.getInt(FloatingTimerService.KEY_SIZE, FloatingTimerService.DEFAULT_SIZE)
             .coerceIn(FloatingTimerService.MIN_SIZE, FloatingTimerService.MAX_SIZE)
         overlayColor = prefs.getInt(FloatingTimerService.KEY_COLOR, FloatingTimerService.DEFAULT_COLOR)
+        myName = prefs.getString(AutoDetector.KEY_MY_NAME, "") ?: ""
         buildUi()
         // 注意：必须在 buildUi() 之后注册监听，addListener 会立刻回调 onTimerChanged()
         TimerCore.addListener(this)
@@ -256,11 +260,43 @@ class MainActivity : Activity(), TimerCore.Listener {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(12) })
 
+        val nameTitle = TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            text = "我方游戏名字（用于识别敌我，不靠红蓝圈）"
+        }
+        root.addView(nameTitle, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
+
+        val nameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        nameInput = EditText(this).apply {
+            setText(myName)
+            hint = "例如：干饭人"
+            textSize = 15f
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+            singleLine = true
+        }
+        val saveNameBtn = Button(this).apply {
+            text = "保存"
+            textSize = 14f
+            setOnClickListener { saveMyName() }
+        }
+        nameRow.addView(nameInput, LinearLayout.LayoutParams(0, dp(48), 1f))
+        nameRow.addView(saveNameBtn, LinearLayout.LayoutParams(dp(72), dp(48)))
+        root.addView(nameRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4) })
+
         sideStatus = TextView(this).apply {
             setTextColor(C_MUTED)
             textSize = 13f
             gravity = Gravity.CENTER
-            text = "我方方位：自动识别蓝圈位置中…"
+            text = "我方方位：等待名字识别"
         }
         root.addView(sideStatus, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -340,6 +376,19 @@ class MainActivity : Activity(), TimerCore.Listener {
         } catch (e: Exception) {
             Toast.makeText(this, "打不开录屏授权页", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun saveMyName() {
+        myName = nameInput.text?.toString()?.trim() ?: ""
+        prefs.edit().putString(AutoDetector.KEY_MY_NAME, myName).apply()
+        AutoDetector.setMyName(myName)
+        NameSideDetector.reset()
+        Toast.makeText(
+            this,
+            if (myName.isEmpty()) "已清空名字，请先填写我方名字" else "已保存我方名字：$myName",
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshAutoStatus()
     }
 
     private fun setSensitivity(level: Int) {
@@ -433,29 +482,29 @@ class MainActivity : Activity(), TimerCore.Listener {
         val sens = arrayOf("低", "中", "高")[sensLevel]
         if (::sideStatus.isInitialized) {
             sideStatus.text = when {
+                myName.isEmpty() ->
+                    "我方方位：请先输入我方游戏名字并保存"
                 !AutoDetector.lastSideDetected || AutoDetector.lastMySide < 0 ->
-                    "我方方位：等待识别蓝圈（蓝圈在哪边，我方就在哪边）"
+                    "我方方位：等待 OCR 识别名字「$myName」（已识别 ${AutoDetector.lastOcrRuns} 次）"
                 AutoDetector.lastMySide == EnemyDetector.SIDE_RIGHT ->
-                    "我方方位：蓝圈在右 → 我方在右，敌方在左（红圈）"
+                    "我方方位：名字「$myName」在右 → 我方在右，敌方在左"
                 else ->
-                    "我方方位：蓝圈在左 → 我方在左，敌方在右（红圈）"
+                    "我方方位：名字「$myName」在左 → 我方在左，敌方在右"
             }
         }
         autoStatus.text = String.format(
             Locale.US,
             "自动识别中·灵敏度%s | 帧数 %d | 采集 %dx%d\n" +
-                "查克拉 左%d 右%d | 红圈(%.0f,%.0f) 蓝圈(%.0f,%.0f)\n" +
-                "敌方信号分 %d %s | 白雾 %.1f%%%s",
+                "OCR 左：%s | 右：%s\n" +
+                "查克拉 左%d 右%d | 敌方信号分 %d %s | 白雾 %.1f%%%s",
             sens,
             AutoDetector.frameCount,
             AutoDetector.captureW,
             AutoDetector.captureH,
+            AutoDetector.lastOcrLeft.ifEmpty { "-" },
+            AutoDetector.lastOcrRight.ifEmpty { "-" },
             AutoDetector.lastChakraL,
             AutoDetector.lastChakraR,
-            AutoDetector.lastRedX,
-            AutoDetector.lastRedY,
-            AutoDetector.lastBlueX,
-            AutoDetector.lastBlueY,
             AutoDetector.lastEnemyScore,
             AutoDetector.lastEnemyReason,
             AutoDetector.lastWhite * 100f,
