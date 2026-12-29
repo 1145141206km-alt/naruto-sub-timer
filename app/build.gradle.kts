@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.narutosubtimer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "2.0"
     }
 
     signingConfigs {
@@ -49,4 +49,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    // 离线中文 OCR：识别 HUD 顶部双方名字，判断我方在左还是右
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
 }
