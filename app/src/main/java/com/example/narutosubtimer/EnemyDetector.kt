@@ -39,14 +39,28 @@ class EnemyDetector {
         val blueY: Float
     )
 
-    /** 我方在 HUD 的哪一边：SIDE_LEFT / SIDE_RIGHT。由蓝圈位置自动判定，敌方在另一边。 */
+    /** 我方在 HUD 的哪一边：SIDE_LEFT / SIDE_RIGHT。由顶部名字 OCR 判定，敌方在另一边。 */
     var mySide: Int = SIDE_RIGHT
         private set
-    /** 是否已经从画面里的蓝圈判断出我方方位。 */
+    /** 是否已经从名字判断出我方方位。 */
     var sideDetected: Boolean = false
         private set
-    private var sideCand = -1
-    private var sideCandCount = 0
+
+    fun setMySideFromName(side: Int) {
+        if (side != SIDE_LEFT && side != SIDE_RIGHT) return
+        mySide = side
+        sideDetected = true
+    }
+
+    /** 名字尚未识别出来时关闭按颜色猜方位的查克拉判定，避免误触发。 */
+    fun setMySide(side: Int) {
+        if (side == SIDE_LEFT || side == SIDE_RIGHT) {
+            mySide = side
+            sideDetected = true
+        } else {
+            sideDetected = false
+        }
+    }
 
     private var lastSmokeAt = NEVER
     private var lastChakraDropLAt = NEVER
@@ -126,8 +140,6 @@ class EnemyDetector {
         hudValidFrames = 0
         frameCount = 0
         sideDetected = false
-        sideCand = -1
-        sideCandCount = 0
         mySide = SIDE_RIGHT
         lastReason = ""
         lastScore = 0
@@ -272,8 +284,7 @@ class EnemyDetector {
         val redOk = redComp != null && redComp.area >= 20
         val blueOk = blueComp != null && blueComp.area >= 20
 
-        // 自动判断我方方位：蓝圈（我方）在哪一边，敌人在另一边，不固定左右
-        updateMySideFromRings(redOk, blueOk, redX, blueX, width.toFloat())
+        // 敌我方位由顶部名字 OCR（NameSideDetector）决定；红蓝圈只用于瞬移/位移辅助线索
 
         if (redOk) {
             if (lastRedAt > NEVER && nowMs - lastRedAt <= 900L) {
@@ -352,7 +363,9 @@ class EnemyDetector {
         if (smokeTriggered) lastSmokeAt = nowMs
 
         // ---------- 5. 融合判断 ----------
-        val enemyDropAt = if (mySide == SIDE_RIGHT) lastChakraDropLAt else lastChakraDropRAt
+        // 只有确认了我方名字所在侧，才把「查克拉 -1」算到敌方头上
+        val enemyDropAt = if (!sideDetected) NEVER
+            else if (mySide == SIDE_RIGHT) lastChakraDropLAt else lastChakraDropRAt
         val recent = { ts: Long -> nowMs - ts <= EVENT_WINDOW_MS }
         val enemyDrop = recent(enemyDropAt)
         val smoke = recent(lastSmokeAt)
@@ -398,33 +411,6 @@ class EnemyDetector {
             lastLogAt = NEVER
         }
         return Result(true, triggered, reason, cL, cR, score, redX, redY, blueX, blueY)
-    }
-
-    /**
-     * 根据蓝圈/红圈的相对位置自动判断敌我：
-     * - 蓝圈在左半场或红圈左边 → 我方在左，敌方在右；
-     * - 蓝圈在右半场或红圈右边 → 我方在右，敌方在左。
-     * 连续 3 帧一致才切换，避免角色重叠时左右乱跳。
-     */
-    private fun updateMySideFromRings(redOk: Boolean, blueOk: Boolean, redX: Float, blueX: Float, width: Float) {
-        if (!blueOk || width <= 0f) return
-        val side = if (redOk && kotlin.math.abs(redX - blueX) > width * 0.10f) {
-            if (blueX < redX) SIDE_LEFT else SIDE_RIGHT
-        } else {
-            if (blueX < width * 0.5f) SIDE_LEFT else SIDE_RIGHT
-        }
-        if (side != sideCand) {
-            sideCand = side
-            sideCandCount = 1
-        } else {
-            sideCandCount++
-        }
-        if (sideCandCount >= 3) {
-            if (!sideDetected || mySide != side) {
-                mySide = side
-                sideDetected = true
-            }
-        }
     }
 
     private fun updateChakraStability(cL: Int, cR: Int, nowMs: Long) {
