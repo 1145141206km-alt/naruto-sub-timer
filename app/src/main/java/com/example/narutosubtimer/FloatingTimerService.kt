@@ -79,11 +79,11 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         isRunning = true
         prefs = getSharedPreferences("sub_timer", Context.MODE_PRIVATE)
         TimerCore.attach(this)
-        TimerCore.addListener(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createChannel()
         startForeground(NOTI_ID, buildNotification())
         showOverlay()
+        TimerCore.addListener(this)
     }
 
     private fun createChannel() {
