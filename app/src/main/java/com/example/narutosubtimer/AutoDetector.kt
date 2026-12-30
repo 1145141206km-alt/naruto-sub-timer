@@ -102,6 +102,10 @@ class AutoDetector private constructor(
             sInstance?.detector?.setSensitivity(level)
         }
 
+        fun setChakraRoi(left: FloatArray?, right: FloatArray?) {
+            sInstance?.enemy?.setChakraRoi(left, right)
+        }
+
         fun start(c: Context?, resultCode: Int, data: Intent?): Boolean {
             if (sInstance != null) return true
             if (c == null || data == null) return false
@@ -245,6 +249,10 @@ class AutoDetector private constructor(
             captureThread = HandlerThread("naruto-capture").also { it.start() }
             captureHandler = Handler(captureThread!!.looper)
             detector.setSensitivity(prefs().getInt(KEY_SENS, SmokeDetector.SENS_MID))
+            enemy.setChakraRoi(
+                ChakraCounter.decode(prefs().getString(ChakraCounter.KEY_ROI_LEFT, null)),
+                ChakraCounter.decode(prefs().getString(ChakraCounter.KEY_ROI_RIGHT, null))
+            )
             projection.registerCallback(projectionCallback, mainHandler)
             displayManager = appCtx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
             val dm = displayManager ?: return false
