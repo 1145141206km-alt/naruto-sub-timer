@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="640dp"
+    android:viewportWidth="360"
+    android:viewportHeight="640">
+    <!-- 深海到浅海的渐变底色（分层模拟） -->
+    <path android:fillColor="#062A3A" android:pathData="M0,0h360v640h-360z" />
+    <path android:fillColor="#083C52" android:pathData="M0,220h360v420h-360z" />
+    <path android:fillColor="#0A4D68" android:pathData="M0,420h360v220h-360z" />
+    <!-- 海面光束 -->
+    <path android:fillColor="#147D93" android:pathData="M20,0 L90,0 L150,340 L80,340 Z" android:fillAlpha="0.22" />
+    <path android:fillColor="#147D93" android:pathData="M210,0 L270,0 L330,340 L260,340 Z" android:fillAlpha="0.18" />
+    <!-- 海床波浪 -->
+    <path android:fillColor="#07364A" android:pathData="M0,560 Q60,540 120,560 T240,560 T360,560 L360,640 L0,640 Z" />
+    <!-- 气泡 -->
+    <path android:fillColor="#B8F2E6" android:fillAlpha="0.32" android:pathData="M310,90 m-10,0 a10,10 0,1 1,20 0 a10,10 0,1 1,-20 0" />
+    <path android:fillColor="#B8F2E6" android:fillAlpha="0.25" android:pathData="M330,130 m-5,0 a5,5 0,1 1,10 0 a5,5 0,1 1,-10 0" />
+    <path android:fillColor="#B8F2E6" android:fillAlpha="0.20" android:pathData="M40,160 m-7,0 a7,7 0,1 1,14 0 a7,7 0,1 1,-14 0" />
+    <path android:fillColor="#B8F2E6" android:fillAlpha="0.20" android:pathData="M55,195 m-4,0 a4,4 0,1 1,8 0 a4,4 0,1 1,-8 0" />
+    <!-- 背景里游动的大肥鱼剪影 -->
+    <path android:fillColor="#2EC4B6" android:fillAlpha="0.16"
+        android:pathData="M250,470 L290,450 L290,490 Z" />
+    <path android:fillColor="#2EC4B6" android:fillAlpha="0.16"
+        android:pathData="M290,470 C290,440 330,435 350,452 C360,462 360,478 350,488 C330,505 290,500 290,470 Z" />
+    <!-- 水草 -->
+    <path android:strokeColor="#0E7C7B" android:strokeWidth="4" android:fillAlpha="0.45"
+        android:pathData="M30,640 Q20,600 35,570 Q45,550 35,530" />
+    <path android:strokeColor="#0E7C7B" android:strokeWidth="3" android:fillAlpha="0.35"
+        android:pathData="M48,640 Q60,610 50,580" />
+</vector>
