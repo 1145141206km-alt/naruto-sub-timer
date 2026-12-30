@@ -178,7 +178,9 @@ class FloatingTimerService : Service(), TimerCore.Listener {
             background = makeBackground()
             includeFontPadding = false
             setSingleLine(true)
-            setPadding(dp(10), 0, dp(10), 0)
+            setPadding(dp(8), 0, dp(8), 0)
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.whale_girl_overlay, 0, 0, 0)
+            compoundDrawablePadding = dp(4)
             setOnTouchListener { _, event -> handleTouch(event) }
         }
 
