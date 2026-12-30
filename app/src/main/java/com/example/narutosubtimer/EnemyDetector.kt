@@ -36,7 +36,9 @@ class EnemyDetector {
         val redX: Float,
         val redY: Float,
         val blueX: Float,
-        val blueY: Float
+        val blueY: Float,
+        /** 掉豆事件发生的帧时间；用它可以抵消确认延迟，让倒计时更准时。 */
+        val eventAtMs: Long = 0L
     )
 
     /** 我方在 HUD 的哪一边：SIDE_LEFT / SIDE_RIGHT。由顶部名字 OCR 判定，敌方在另一边。 */
@@ -197,14 +199,14 @@ class EnemyDetector {
         smokeTriggered: Boolean
     ): Result {
         if (width < 64 || height < 64 || bottom <= top || pixelStride < 3) {
-            return Result(false, false, "", chakraLeft, chakraRight, 0, -1f, -1f, -1f, -1f)
+            return Result(false, false, "", chakraLeft, chakraRight, 0, -1f, -1f, -1f, -1f, 0L)
         }
         val ds = Math.max(1, Math.round(width / DS_MAX.toFloat()))
         val gw = width / ds
         val bandH = bottom - top
         val gh = bandH / ds
         if (gw < 32 || gh < 16) {
-            return Result(false, false, "", chakraLeft, chakraRight, 0, -1f, -1f, -1f, -1f)
+            return Result(false, false, "", chakraLeft, chakraRight, 0, -1f, -1f, -1f, -1f, 0L)
         }
         val n = gw * gh
         if (rBuf.size < n) {
@@ -215,7 +217,7 @@ class EnemyDetector {
         try {
             loadBuffer(buf, width, height, rowStride, pixelStride, ds, gw, gh, top)
         } catch (e: Exception) {
-            return Result(false, false, "buf", chakraLeft, chakraRight, 0, -1f, -1f, -1f, -1f)
+            return Result(false, false, "buf", chakraLeft, chakraRight, 0, -1f, -1f, -1f, -1f, 0L)
         }
         return process(gw, gh, ds, width, height, top, nowMs, smokeTriggered)
     }
@@ -262,8 +264,17 @@ class EnemyDetector {
         var cL = 0
         var cR = 0
         // 默认使用按实机截图校准过的左右查克拉横条（4 槽亮色检测），用户框选时用框选区域
-        cL = countChakraSlots(customRoiL ?: ChakraCounter.DEFAULT_LEFT, gw, gh, rightSide = false)
-        cR = countChakraSlots(customRoiR ?: ChakraCounter.DEFAULT_RIGHT, gw, gh, rightSide = true)
+        // 用原始采集分辨率 + 游戏内容区采样查克拉豆，避免降采样把小菱形糊掉
+        val statesL = ChakraCounter.readStates(
+            buf, width, height, rowStride, pixelStride,
+            customRoiL ?: ChakraCounter.DEFAULT_LEFT, rightSide = false
+        )
+        val statesR = ChakraCounter.readStates(
+            buf, width, height, rowStride, pixelStride,
+            customRoiR ?: ChakraCounter.DEFAULT_RIGHT, rightSide = true
+        )
+        cL = ChakraCounter.countLit(statesL)
+        cR = ChakraCounter.countLit(statesR)
         // cL/cR == -1 表示这一帧该侧不可读（有未知格或亮暗顺序不可能），不能当成掉豆
         val readL = cL in 0..4
         val readR = cR in 0..4
@@ -407,7 +418,9 @@ class EnemyDetector {
         val triggered = (enemyDrop || fallbackSmoke) && nowMs - lastTriggerAt >= COOLDOWN_MS
 
         var reason = ""
+        var eventAt = 0L
         if (triggered) {
+            eventAt = if (enemyDrop) enemyDropAt else lastSmokeAt
             lastTriggerAt = nowMs
             val sb = StringBuilder()
             if (enemyDrop) sb.append("敌方查克拉-1 ")
@@ -426,7 +439,7 @@ class EnemyDetector {
             lastSmokeAt = NEVER
             lastLogAt = NEVER
         }
-        return Result(true, triggered, reason, cL, cR, score, redX, redY, blueX, blueY)
+        return Result(true, triggered, reason, cL, cR, score, redX, redY, blueX, blueY, eventAt)
     }
 
     private fun countChakraComponents(gw: Int, gh: Int, chBottom: Int): Pair<Int, Int> {
@@ -460,86 +473,6 @@ class EnemyDetector {
         return cL to cR
     }
 
-    /**
-     * 参考开源项目 fangxiaobaiqaq1/naruto-substitute-timer 的豆位三态法：
-     * 框选区域横向 4 等分各取一颗豆的小菱形，按金色/亮蓝=亮、暗青=暗分类，
-     * 最后按「亮豆必须是从第 1 颗起的连续前缀」规则校验，不合法判未知返回 -1。
-     */
-    private fun countChakraSlots(roi: FloatArray, gw: Int, gh: Int, rightSide: Boolean): Int {
-        val x0 = (roi[0] * gw).toInt().coerceIn(0, gw - 1)
-        val x1 = (roi[2] * gw).toInt().coerceIn(x0 + 1, gw)
-        val y0 = (roi[1] * gh).toInt().coerceIn(0, gh - 1)
-        val y1 = (roi[3] * gh).toInt().coerceIn(y0 + 1, gh)
-        val w = x1 - x0
-        val h = y1 - y0
-        if (w < 8 || h < 2) return 0
-        val slotW = w / 4f
-        val cy = (y0 + y1) / 2f
-        val hw = (slotW * 0.30f).coerceAtLeast(1f)
-        val hh = (h * 0.34f).coerceAtLeast(1f)
-        val states = IntArray(4) { ChakraCounter.STATE_UNKNOWN }
-        for (i in 0 until 4) {
-            val slot = if (rightSide) 3 - i else i
-            val cx = x0 + slotW * (slot + 0.5f)
-            var light = 0
-            var dark = 0
-            var total = 0
-            for (y in (cy - hh).toInt()..(cy + hh).toInt()) {
-                if (y < y0 || y >= y1) continue
-                val off = y * gw
-                for (x in (cx - hw).toInt()..(cx + hw).toInt()) {
-                    if (x < x0 || x >= x1) continue
-                    if (abs(x - cx) / hw + abs(y - cy) / hh > 1.0f) continue
-                    when (ChakraCounter.classify(rBuf[off + x], gBuf[off + x], bBuf[off + x])) {
-                        ChakraCounter.STATE_LIGHT -> light++
-                        ChakraCounter.STATE_DARK -> dark++
-                    }
-                    total++
-                }
-            }
-            if (total <= 0) continue
-            val lf = light.toFloat() / total
-            val df = dark.toFloat() / total
-            states[i] = when {
-                lf >= 0.25f -> ChakraCounter.STATE_LIGHT
-                df >= 0.25f -> ChakraCounter.STATE_DARK
-                else -> ChakraCounter.STATE_UNKNOWN
-            }
-        }
-        // 先检查未知格：最后一颗亮/暗之前出现未知 -> 这一帧不可信
-        var lastKnown = -1
-        for (i in 3 downTo 0) {
-            if (states[i] != ChakraCounter.STATE_UNKNOWN) { lastKnown = i; break }
-        }
-        if (lastKnown < 0) return -1
-        for (i in 0..lastKnown) {
-            if (states[i] == ChakraCounter.STATE_UNKNOWN) return -1
-        }
-        var seenDark = false
-        var lit = 0
-        for (i in 0..lastKnown) {
-            when (states[i]) {
-                ChakraCounter.STATE_LIGHT -> {
-                    if (seenDark) return -1
-                    lit++
-                }
-                ChakraCounter.STATE_DARK -> seenDark = true
-            }
-        }
-        return lit
-    }
-
-    /**
-     * 一侧替身豆状态机：
-     * - 不可读帧：只记录不可读起点，不改基线；
-     * - 首次可读：建立基线；
-     * - 连续 2 帧少 1 颗 -> 判定替身，计时起点取第一次看到掉豆的时间；
-     * - 一次少 2 颗以上 -> 大招/换人，视为重新同步基线，不计时；
-     * - 连续 2 帧多 1 颗 -> 回豆，只更新基线；
-     * - 长时间不可读 -> 重新建立基线，避免把旧基线和新画面比较。
-     * @param isLeft 左侧还是右侧
-     * @param ready 0..4，-1 表示不可读
-     */
     private fun observeChakraSide(isLeft: Boolean, ready: Int, readable: Boolean, nowMs: Long) {
         val maxGap = 1500L
         // 读取上次状态
