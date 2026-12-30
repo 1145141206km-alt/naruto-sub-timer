@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="140dp"
+    android:height="90dp"
+    android:viewportWidth="140"
+    android:viewportHeight="90">
+    <!-- 大肥鱼主题横幅：圆滚滚的橙色大肥鱼 + 气泡 -->
+    <path android:fillColor="#FF9F1C" android:pathData="M18,46 L2,30 Q6,46 2,62 Z" />
+    <path android:fillColor="#FFBF69" android:pathData="M18,46 C18,27 38,20 60,24 C82,28 92,38 90,46 C92,54 82,64 60,68 C38,72 18,65 18,46 Z" />
+    <path android:fillColor="#FFF3D6" android:pathData="M28,55 C36,66 58,69 74,59 C66,67 44,71 32,62 Z" />
+    <path android:fillColor="#FF9F1C" android:pathData="M38,24 Q46,12 58,23 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M72,38 m-6,0 a6,6 0,1 1,12 0 a6,6 0,1 1,-12 0" />
+    <path android:fillColor="#102A43" android:pathData="M73,38 m-3,0 a3,3 0,1 1,6 0 a3,3 0,1 1,-6 0" />
+    <path android:strokeColor="#C85A17" android:strokeWidth="2" android:pathData="M84,48 Q89,50 91,46" />
+    <path android:fillColor="#B8F2E6" android:fillAlpha="0.7" android:pathData="M110,26 m-7,0 a7,7 0,1 1,14 0 a7,7 0,1 1,-14 0" />
+    <path android:fillColor="#B8F2E6" android:fillAlpha="0.5" android:pathData="M124,44 m-4,0 a4,4 0,1 1,8 0 a4,4 0,1 1,-8 0" />
+</vector>
