@@ -43,6 +43,9 @@ class MainActivity : Activity(), TimerCore.Listener {
     private lateinit var sideStatus: TextView
     private lateinit var nameInput: EditText
     private var shotBitmap: Bitmap? = null
+    private var shotBandTop = 0
+    private var shotBandH = 0
+    private var shotFullH = 0
     private lateinit var shotView: BoxSelectImageView
     private lateinit var shotStatus: TextView
     private lateinit var shotAnalyzeButton: Button
@@ -504,7 +507,10 @@ class MainActivity : Activity(), TimerCore.Listener {
             scaleType = ImageView.ScaleType.FIT_CENTER
             minimumHeight = dp(200)
             onBoxSelected = { side, norm ->
-                if (side == 0) roiLeft = norm else roiRight = norm
+                val bandH = if (shotBandH > 0) shotBandH else (shotBitmap?.height ?: 1)
+                val fullH = if (shotFullH > 0) shotFullH else (shotBitmap?.height ?: bandH)
+                val bandNorm = ChakraCounter.mapFullToBand(norm, shotBandTop, bandH, fullH)
+                if (side == 0) roiLeft = bandNorm else roiRight = bandNorm
                 saveChakraRoi()
                 refreshShotStatus()
             }
@@ -542,8 +548,10 @@ class MainActivity : Activity(), TimerCore.Listener {
             setOnClickListener {
                 roiLeft = null
                 roiRight = null
-                shotView.boxLeft = null
-                shotView.boxRight = null
+                val bandH = if (shotBandH > 0) shotBandH else (shotBitmap?.height ?: 1)
+                val fullH = if (shotFullH > 0) shotFullH else (shotBitmap?.height ?: bandH)
+                shotView.boxLeft = ChakraCounter.mapBandToFull(ChakraCounter.DEFAULT_LEFT, shotBandTop, bandH, fullH)
+                shotView.boxRight = ChakraCounter.mapBandToFull(ChakraCounter.DEFAULT_RIGHT, shotBandTop, bandH, fullH)
                 saveChakraRoi()
                 refreshShotStatus()
             }
@@ -576,8 +584,6 @@ class MainActivity : Activity(), TimerCore.Listener {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10) })
 
-        shotView.boxLeft = roiLeft
-        shotView.boxRight = roiRight
     }
 
     private fun pickScreenshot() {
@@ -632,9 +638,13 @@ class MainActivity : Activity(), TimerCore.Listener {
                 )
             } else raw
             shotBitmap = scaled
+            val band = ChakraCounter.detectBand(scaled)
+            shotBandTop = band?.get(0) ?: 0
+            shotBandH = band?.let { it[1] - it[0] } ?: scaled.height
+            shotFullH = scaled.height
             shotView.setImageBitmap(scaled)
-            shotView.boxLeft = roiLeft
-            shotView.boxRight = roiRight
+            shotView.boxLeft = ChakraCounter.mapBandToFull(roiLeft ?: ChakraCounter.DEFAULT_LEFT, shotBandTop, shotBandH, shotFullH)
+            shotView.boxRight = ChakraCounter.mapBandToFull(roiRight ?: ChakraCounter.DEFAULT_RIGHT, shotBandTop, shotBandH, shotFullH)
             refreshShotStatus()
         } catch (e: Exception) {
             Toast.makeText(this, "读取图片失败：" + e.javaClass.simpleName, Toast.LENGTH_SHORT).show()
@@ -660,9 +670,13 @@ class MainActivity : Activity(), TimerCore.Listener {
                     return@runOnUiThread
                 }
                 shotBitmap = bmp
+                val band = ChakraCounter.detectBand(bmp)
+                shotBandTop = band?.get(0) ?: 0
+                shotBandH = band?.let { it[1] - it[0] } ?: bmp.height
+                shotFullH = bmp.height
                 shotView.setImageBitmap(bmp)
-                shotView.boxLeft = roiLeft
-                shotView.boxRight = roiRight
+                shotView.boxLeft = ChakraCounter.mapBandToFull(roiLeft ?: ChakraCounter.DEFAULT_LEFT, shotBandTop, shotBandH, shotFullH)
+                shotView.boxRight = ChakraCounter.mapBandToFull(roiRight ?: ChakraCounter.DEFAULT_RIGHT, shotBandTop, shotBandH, shotFullH)
                 shotStatus.text = "已截取当前画面 ${bmp.width}x${bmp.height}，正在识别名字和查克拉…"
                 analyzeScreenshot()
             }
@@ -679,10 +693,19 @@ class MainActivity : Activity(), TimerCore.Listener {
         shotBusy = true
         shotAnalyzeButton.text = "识别中…"
         shotStatus.text = "正在识别名字和查克拉…"
-        val l = roiLeft ?: ChakraCounter.DEFAULT_LEFT
-        val r = roiRight ?: ChakraCounter.DEFAULT_RIGHT
-        val cL = ChakraCounter.countSlots(bmp, l)
-        val cR = ChakraCounter.countSlots(bmp, r)
+        val bandTop = shotBandTop
+        val bandH = if (shotBandH > 0) shotBandH else bmp.height
+        val fullH = if (shotFullH > 0) shotFullH else bmp.height
+        val lBand = roiLeft ?: ChakraCounter.DEFAULT_LEFT
+        val rBand = roiRight ?: ChakraCounter.DEFAULT_RIGHT
+        val l = ChakraCounter.mapBandToFull(lBand, bandTop, bandH, fullH)
+        val r = ChakraCounter.mapBandToFull(rBand, bandTop, bandH, fullH)
+        val stL = ChakraCounter.readStates(bmp, l, false)
+        val stR = ChakraCounter.readStates(bmp, r, true)
+        val cL = ChakraCounter.countLit(stL)
+        val cR = ChakraCounter.countLit(stR)
+        val chakraLText = if (cL < 0) "不可判定" else "$cL / 4"
+        val chakraRText = if (cR < 0) "不可判定" else "$cR / 4"
         ScreenshotAnalyzer.analyzeOcr(bmp, myName) { res ->
             runOnUiThread {
                 shotBusy = false
@@ -696,7 +719,7 @@ class MainActivity : Activity(), TimerCore.Listener {
                 shotStatus.text = "OCR 左：${res.left.ifEmpty { "-" }}\n" +
                     "OCR 右：${res.right.ifEmpty { "-" }}\n" +
                     "识别我方：$sideText\n" +
-                    "查克拉：左 $cL / 4（${if (roiLeft != null) "已框选" else "默认区域"}）  右 $cR / 4（${if (roiRight != null) "已框选" else "默认区域"}）"
+                    "查克拉：左 $chakraLText（${if (roiLeft != null) "已框选" else "默认区域"}）  右 $chakraRText（${if (roiRight != null) "已框选" else "默认区域"}）"
             }
         }
     }
@@ -708,12 +731,17 @@ class MainActivity : Activity(), TimerCore.Listener {
             shotStatus.text = "请先选择一张游戏截图"
             return
         }
-        val l = roiLeft ?: ChakraCounter.DEFAULT_LEFT
-        val r = roiRight ?: ChakraCounter.DEFAULT_RIGHT
-        val cL = ChakraCounter.countSlots(bmp, l)
-        val cR = ChakraCounter.countSlots(bmp, r)
+        val bandTop = shotBandTop
+        val bandH = if (shotBandH > 0) shotBandH else bmp.height
+        val fullH = if (shotFullH > 0) shotFullH else bmp.height
+        val l = ChakraCounter.mapBandToFull(roiLeft ?: ChakraCounter.DEFAULT_LEFT, bandTop, bandH, fullH)
+        val r = ChakraCounter.mapBandToFull(roiRight ?: ChakraCounter.DEFAULT_RIGHT, bandTop, bandH, fullH)
+        val cL = ChakraCounter.countLit(ChakraCounter.readStates(bmp, l, false))
+        val cR = ChakraCounter.countLit(ChakraCounter.readStates(bmp, r, true))
+        val cLT = if (cL < 0) "不可判定" else "$cL / 4"
+        val cRT = if (cR < 0) "不可判定" else "$cR / 4"
         shotStatus.text = "已选图 ${bmp.width}x${bmp.height}；点「识别这张图」识别名字和查克拉\n" +
-            "当前查克拉：左 $cL / 4（${if (roiLeft != null) "已框选" else "默认区域"}）  右 $cR / 4（${if (roiRight != null) "已框选" else "默认区域"}）"
+            "当前查克拉：左 $cLT（${if (roiLeft != null) "已框选" else "默认区域"}）  右 $cRT（${if (roiRight != null) "已框选" else "默认区域"}）"
     }
 
     private fun buildThemePage(box: LinearLayout) {
@@ -747,7 +775,7 @@ class MainActivity : Activity(), TimerCore.Listener {
                 "2. 「识别」页开启自动识别并授权录屏\n" +
                 "3. 「悬浮窗」页开启悬浮条并调大小颜色\n" +
                 "4. 回到游戏，画面顶部名字栏保持可见\n\n" +
-                "版本：2.6"
+                "版本：2.7"
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
