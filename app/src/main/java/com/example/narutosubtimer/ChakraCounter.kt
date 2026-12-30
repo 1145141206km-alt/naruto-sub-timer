@@ -9,8 +9,9 @@ import android.graphics.Bitmap
  */
 object ChakraCounter {
 
-    val DEFAULT_LEFT = floatArrayOf(0.047f, 0.083f, 0.109f, 0.139f)
-    val DEFAULT_RIGHT = floatArrayOf(0.879f, 0.083f, 0.949f, 0.139f)
+    // 按 2460x1080 实机截图校准：血条下方左右各 4 颗查克拉菱形所在的横条
+    val DEFAULT_LEFT = floatArrayOf(0.118f, 0.095f, 0.174f, 0.138f)
+    val DEFAULT_RIGHT = floatArrayOf(0.824f, 0.114f, 0.882f, 0.160f)
 
     const val KEY_ROI_LEFT = "chakra_roi_left"
     const val KEY_ROI_RIGHT = "chakra_roi_right"
