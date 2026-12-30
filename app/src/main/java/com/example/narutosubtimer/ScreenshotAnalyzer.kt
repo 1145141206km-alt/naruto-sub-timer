@@ -1,7 +1,6 @@
 package com.example.narutosubtimer
 
 import android.graphics.Bitmap
-import android.graphics.Rect
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
@@ -15,44 +14,74 @@ object ScreenshotAnalyzer {
 
     class OcrResult(val left: String, val right: String, val side: Int, val matched: Boolean)
 
+    /**
+     * OCR 名字：只取顶部名字栏（约 3%~12% 高度），左右两半分别放大后识别，
+     * 比整张图一起识别更准。
+     */
     fun analyzeOcr(bitmap: Bitmap, myName: String, callback: (OcrResult) -> Unit) {
-        val top = (bitmap.height * 0.18f).toInt().coerceAtLeast(24)
-        val scale = (900f / bitmap.width).coerceIn(1.0f, 2.5f)
-        val ow = (bitmap.width * scale).toInt().coerceAtLeast(64)
-        val oh = (top * scale).toInt().coerceAtLeast(24)
-        val crop = Bitmap.createScaledBitmap(
-            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, top.coerceAtMost(bitmap.height)),
-            ow, oh, true
-        )
-        recognizer.process(InputImage.fromBitmap(crop, 0))
+        val w = bitmap.width
+        val h = bitmap.height
+        val y0 = (h * 0.025f).toInt().coerceAtLeast(0)
+        val y1 = (h * 0.135f).toInt().coerceIn(y0 + 8, h)
+        val half = w / 2
+        val leftBmp = cropAndScale(bitmap, 0, y0, half, y1)
+        val rightBmp = cropAndScale(bitmap, half, y0, w, y1)
+        var leftText = ""
+        var rightText = ""
+        var pending = 2
+
+        fun finish() {
+            if (pending > 0) return
+            val l = normalize(leftText)
+            val r = normalize(rightText)
+            val lScore = matchScore(l, myName)
+            val rScore = matchScore(r, myName)
+            val side = when {
+                lScore <= 0f && rScore <= 0f -> -1
+                lScore >= rScore -> EnemyDetector.SIDE_LEFT
+                else -> EnemyDetector.SIDE_RIGHT
+            }
+            callback(OcrResult(leftText.trim(), rightText.trim(), side, side >= 0))
+        }
+
+        recognizer.process(InputImage.fromBitmap(leftBmp, 0))
             .addOnSuccessListener { res ->
-                val sbL = StringBuilder()
-                val sbR = StringBuilder()
-                for (block in res.textBlocks) {
-                    for (line in block.lines) {
-                        val text = line.text
-                        if (text.isBlank()) continue
-                        val cx = line.boundingBox?.centerX()?.toFloat() ?: (ow / 2f)
-                        if (cx < ow / 2f) sbL.append(text).append(' ')
-                        else sbR.append(text).append(' ')
-                    }
-                }
-                val left = sbL.toString().trim()
-                val right = sbR.toString().trim()
-                val lScore = matchScore(normalize(left), myName)
-                val rScore = matchScore(normalize(right), myName)
-                val side = when {
-                    lScore <= 0f && rScore <= 0f -> -1
-                    lScore >= rScore -> EnemyDetector.SIDE_LEFT
-                    else -> EnemyDetector.SIDE_RIGHT
-                }
-                crop.recycle()
-                callback(OcrResult(left, right, side, side >= 0))
+                leftText = res.textBlocks.joinToString(" ") { it.text }.replace('\n', ' ')
+                leftBmp.recycle()
+                pending--
+                finish()
             }
             .addOnFailureListener {
-                crop.recycle()
-                callback(OcrResult("", "", -1, false))
+                leftBmp.recycle()
+                pending--
+                finish()
             }
+        recognizer.process(InputImage.fromBitmap(rightBmp, 0))
+            .addOnSuccessListener { res ->
+                rightText = res.textBlocks.joinToString(" ") { it.text }.replace('\n', ' ')
+                rightBmp.recycle()
+                pending--
+                finish()
+            }
+            .addOnFailureListener {
+                rightBmp.recycle()
+                pending--
+                finish()
+            }
+    }
+
+    private fun cropAndScale(src: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Bitmap {
+        val w = (x1 - x0).coerceAtLeast(1)
+        val h = (y1 - y0).coerceAtLeast(1)
+        val crop = Bitmap.createBitmap(src, x0.coerceIn(0, src.width - 1), y0.coerceIn(0, src.height - 1),
+            w.coerceAtMost(src.width - x0), h.coerceAtMost(src.height - y0))
+        val targetW = 900
+        val scale = (targetW.toFloat() / crop.width).coerceIn(1.0f, 3.0f)
+        val sw = (crop.width * scale).toInt().coerceAtLeast(1)
+        val sh = (crop.height * scale).toInt().coerceAtLeast(1)
+        val out = Bitmap.createScaledBitmap(crop, sw, sh, true)
+        if (out !== crop) crop.recycle()
+        return out
     }
 
     fun normalize(s: String): String =
