@@ -56,8 +56,12 @@ class EnemyDetector {
     fun setChakraRoi(left: FloatArray?, right: FloatArray?) {
         customRoiL = if (left != null && left.size == 4) left.copyOf() else null
         customRoiR = if (right != null && right.size == 4) right.copyOf() else null
-        candL = -1; candR = -1; stableL = -1; stableR = -1
-        candCountL = 0; candCountR = 0
+        hasPrevL = false; hasPrevR = false
+        lastReadyL = -1; lastReadyR = -1
+        pendingReadyL = -1; pendingReadyR = -1
+        pendingHitsL = 0; pendingHitsR = 0
+        validAtL = NEVER; validAtR = NEVER
+        gapFromL = NEVER; gapFromR = NEVER
     }
 
     /** 名字尚未识别出来时关闭按颜色猜方位的查克拉判定，避免误触发。 */
@@ -79,12 +83,24 @@ class EnemyDetector {
     private var lastNearAllyAt = NEVER
     private var lastTriggerAt = NEVER
 
-    private var stableL = -1
-    private var stableR = -1
-    private var candL = -1
-    private var candR = -1
-    private var candCountL = 0
-    private var candCountR = 0
+    // 查克拉（替身豆）三态状态机，参考开源项目 naruto-substitute-timer 的 SideClock 思路：
+    // 未知帧不推断、掉豆需连续确认、掉多颗视为大招不开始计时、长间隔后重新同步基线。
+    private var hasPrevL = false
+    private var hasPrevR = false
+    private var lastReadyL = -1
+    private var lastReadyR = -1
+    private var pendingReadyL = -1
+    private var pendingReadyR = -1
+    private var pendingHitsL = 0
+    private var pendingHitsR = 0
+    private var pendingFirstAtL = NEVER
+    private var pendingFirstAtR = NEVER
+    private var validAtL = NEVER
+    private var validAtR = NEVER
+    private var gapFromL = NEVER
+    private var gapFromR = NEVER
+    private var lastReadableCountL = -1
+    private var lastReadableCountR = -1
 
     private var lastRedX = -1f
     private var lastRedY = -1f
@@ -135,12 +151,22 @@ class EnemyDetector {
         lastLogAt = NEVER
         lastNearAllyAt = NEVER
         lastTriggerAt = NEVER
-        stableL = -1
-        stableR = -1
-        candL = -1
-        candR = -1
-        candCountL = 0
-        candCountR = 0
+        hasPrevL = false
+        hasPrevR = false
+        lastReadyL = -1
+        lastReadyR = -1
+        pendingReadyL = -1
+        pendingReadyR = -1
+        pendingHitsL = 0
+        pendingHitsR = 0
+        pendingFirstAtL = NEVER
+        pendingFirstAtR = NEVER
+        validAtL = NEVER
+        validAtR = NEVER
+        gapFromL = NEVER
+        gapFromR = NEVER
+        lastReadableCountL = -1
+        lastReadableCountR = -1
         lastRedX = -1f
         lastRedY = -1f
         lastRedAt = NEVER
@@ -236,13 +262,18 @@ class EnemyDetector {
         var cL = 0
         var cR = 0
         // 默认使用按实机截图校准过的左右查克拉横条（4 槽亮色检测），用户框选时用框选区域
-        cL = countChakraSlots(customRoiL ?: ChakraCounter.DEFAULT_LEFT, gw, gh)
-        cR = countChakraSlots(customRoiR ?: ChakraCounter.DEFAULT_RIGHT, gw, gh)
-        val chakraOk = (cL in 1..4 || cR in 1..4)
-        if (chakraOk) hudValidFrames++
-        chakraLeft = cL
-        chakraRight = cR
-        updateChakraStability(cL, cR, nowMs)
+        cL = countChakraSlots(customRoiL ?: ChakraCounter.DEFAULT_LEFT, gw, gh, rightSide = false)
+        cR = countChakraSlots(customRoiR ?: ChakraCounter.DEFAULT_RIGHT, gw, gh, rightSide = true)
+        // cL/cR == -1 表示这一帧该侧不可读（有未知格或亮暗顺序不可能），不能当成掉豆
+        val readL = cL in 0..4
+        val readR = cR in 0..4
+        if (readL || readR) hudValidFrames++
+        if (readL) lastReadableCountL = cL
+        if (readR) lastReadableCountR = cR
+        chakraLeft = if (readL) cL else lastReadableCountL
+        chakraRight = if (readR) cR else lastReadableCountR
+        observeChakraSide(true, if (readL) cL else -1, readL, nowMs)
+        observeChakraSide(false, if (readR) cR else -1, readR, nowMs)
 
         // ---------- 2. 地面红圈（敌方）/蓝圈（我方） ----------
         val playY0 = (gh * 0.30f).toInt().coerceAtLeast(chBottom)
@@ -350,7 +381,9 @@ class EnemyDetector {
         if (smokeTriggered) lastSmokeAt = nowMs
 
         // ---------- 5. 融合判断 ----------
-        // 只有确认了我方名字所在侧，才把「查克拉 -1」算到敌方头上
+        // 参考开源替身计时器：读豆可靠时「敌方查克拉掉 1 颗」本身就是替身信号，
+        // 不再强制同时出现白烟/瞬移等第二信号（那会漏掉很多正常替身）。
+        // 只有确认了我方名字所在侧，才知道哪一边是敌方。
         val enemyDropAt = if (!sideDetected) NEVER
             else if (mySide == SIDE_RIGHT) lastChakraDropLAt else lastChakraDropRAt
         val recent = { ts: Long -> nowMs - ts <= EVENT_WINDOW_MS }
@@ -359,7 +392,6 @@ class EnemyDetector {
         val redTele = recent(lastRedTeleportAt)
         val nearAlly = recent(lastNearAllyAt)
         val log = recent(lastLogAt)
-        val allyOnly = recent(lastBlueTeleportAt) && !redTele
 
         var score = 0
         if (enemyDrop) score += 30
@@ -370,20 +402,17 @@ class EnemyDetector {
         lastScore = score
 
         val hudKnown = hudValidFrames > 2 && frameCount > 10
-        val anyEnemyCue = redTele || smoke || log || nearAlly
+        // 查克拉不可读时，才退回到白烟兜底（且要求白烟集中）
         val fallbackSmoke = smoke && !hudKnown && nowMs - lastSmokeAt <= 400L && nowMs - lastRedTeleportAt > 900L
-        val triggered = if (hudKnown) {
-            enemyDrop && anyEnemyCue && score >= TRIGGER_SCORE && !allyOnly
-        } else {
-            fallbackSmoke
-        } && nowMs - lastTriggerAt >= COOLDOWN_MS
+        val triggered = (enemyDrop || fallbackSmoke) && nowMs - lastTriggerAt >= COOLDOWN_MS
 
         var reason = ""
         if (triggered) {
             lastTriggerAt = nowMs
             val sb = StringBuilder()
             if (enemyDrop) sb.append("敌方查克拉-1 ")
-            if (smoke) sb.append("白烟 ")
+            else if (fallbackSmoke) sb.append("白烟兜底 ")
+            if (smoke && enemyDrop) sb.append("白烟 ")
             if (redTele) sb.append("红圈瞬移 ")
             if (nearAlly) sb.append("到我方身后 ")
             if (log) sb.append("替身道具 ")
@@ -431,63 +460,157 @@ class EnemyDetector {
         return cL to cR
     }
 
-    /** 框选区域按横向 4 等分，每格里亮且高饱和的像素占比 >= 10% 算这一颗亮着。 */
-    private fun countChakraSlots(roi: FloatArray, gw: Int, gh: Int): Int {
+    /**
+     * 参考开源项目 fangxiaobaiqaq1/naruto-substitute-timer 的豆位三态法：
+     * 框选区域横向 4 等分各取一颗豆的小菱形，按金色/亮蓝=亮、暗青=暗分类，
+     * 最后按「亮豆必须是从第 1 颗起的连续前缀」规则校验，不合法判未知返回 -1。
+     */
+    private fun countChakraSlots(roi: FloatArray, gw: Int, gh: Int, rightSide: Boolean): Int {
         val x0 = (roi[0] * gw).toInt().coerceIn(0, gw - 1)
         val x1 = (roi[2] * gw).toInt().coerceIn(x0 + 1, gw)
         val y0 = (roi[1] * gh).toInt().coerceIn(0, gh - 1)
         val y1 = (roi[3] * gh).toInt().coerceIn(y0 + 1, gh)
         val w = x1 - x0
-        if (w < 8 || y1 - y0 < 2) return 0
-        var lit = 0
+        val h = y1 - y0
+        if (w < 8 || h < 2) return 0
+        val slotW = w / 4f
+        val cy = (y0 + y1) / 2f
+        val hw = (slotW * 0.30f).coerceAtLeast(1f)
+        val hh = (h * 0.34f).coerceAtLeast(1f)
+        val states = IntArray(4) { ChakraCounter.STATE_UNKNOWN }
         for (i in 0 until 4) {
-            val sx0 = x0 + w * i / 4
-            val sx1 = x0 + w * (i + 1) / 4
-            var bright = 0
+            val slot = if (rightSide) 3 - i else i
+            val cx = x0 + slotW * (slot + 0.5f)
+            var light = 0
+            var dark = 0
             var total = 0
-            for (y in y0 until y1) {
+            for (y in (cy - hh).toInt()..(cy + hh).toInt()) {
+                if (y < y0 || y >= y1) continue
                 val off = y * gw
-                for (x in sx0 until sx1) {
-                    val r = rBuf[off + x]
-                    val g = gBuf[off + x]
-                    val b = bBuf[off + x]
-                    val mx = Math.max(r, Math.max(g, b))
-                    val mn = Math.min(r, Math.min(g, b))
-                    val sat = mx - mn
-                    val lum = (r * 299 + g * 587 + b * 114) / 1000
-                    if (sat > 50 && lum > 130) bright++
+                for (x in (cx - hw).toInt()..(cx + hw).toInt()) {
+                    if (x < x0 || x >= x1) continue
+                    if (abs(x - cx) / hw + abs(y - cy) / hh > 1.0f) continue
+                    when (ChakraCounter.classify(rBuf[off + x], gBuf[off + x], bBuf[off + x])) {
+                        ChakraCounter.STATE_LIGHT -> light++
+                        ChakraCounter.STATE_DARK -> dark++
+                    }
                     total++
                 }
             }
-            if (total > 0 && bright.toFloat() / total >= 0.10f) lit++
+            if (total <= 0) continue
+            val lf = light.toFloat() / total
+            val df = dark.toFloat() / total
+            states[i] = when {
+                lf >= 0.25f -> ChakraCounter.STATE_LIGHT
+                df >= 0.25f -> ChakraCounter.STATE_DARK
+                else -> ChakraCounter.STATE_UNKNOWN
+            }
+        }
+        // 先检查未知格：最后一颗亮/暗之前出现未知 -> 这一帧不可信
+        var lastKnown = -1
+        for (i in 3 downTo 0) {
+            if (states[i] != ChakraCounter.STATE_UNKNOWN) { lastKnown = i; break }
+        }
+        if (lastKnown < 0) return -1
+        for (i in 0..lastKnown) {
+            if (states[i] == ChakraCounter.STATE_UNKNOWN) return -1
+        }
+        var seenDark = false
+        var lit = 0
+        for (i in 0..lastKnown) {
+            when (states[i]) {
+                ChakraCounter.STATE_LIGHT -> {
+                    if (seenDark) return -1
+                    lit++
+                }
+                ChakraCounter.STATE_DARK -> seenDark = true
+            }
         }
         return lit
     }
 
-    private fun updateChakraStability(cL: Int, cR: Int, nowMs: Long) {
-        if (cL != candL) {
-            candL = cL
-            candCountL = 1
-        } else {
-            candCountL++
-        }
-        if (candCountL >= 2) {
-            if (stableL >= 0 && cL == stableL - 1) {
-                lastChakraDropLAt = nowMs
+    /**
+     * 一侧替身豆状态机：
+     * - 不可读帧：只记录不可读起点，不改基线；
+     * - 首次可读：建立基线；
+     * - 连续 2 帧少 1 颗 -> 判定替身，计时起点取第一次看到掉豆的时间；
+     * - 一次少 2 颗以上 -> 大招/换人，视为重新同步基线，不计时；
+     * - 连续 2 帧多 1 颗 -> 回豆，只更新基线；
+     * - 长时间不可读 -> 重新建立基线，避免把旧基线和新画面比较。
+     * @param isLeft 左侧还是右侧
+     * @param ready 0..4，-1 表示不可读
+     */
+    private fun observeChakraSide(isLeft: Boolean, ready: Int, readable: Boolean, nowMs: Long) {
+        val maxGap = 1500L
+        // 读取上次状态
+        var hasPrev = if (isLeft) hasPrevL else hasPrevR
+        var lastReady = if (isLeft) lastReadyL else lastReadyR
+        var pendingReady = if (isLeft) pendingReadyL else pendingReadyR
+        var pendingHits = if (isLeft) pendingHitsL else pendingHitsR
+        var pendingFirstAt = if (isLeft) pendingFirstAtL else pendingFirstAtR
+        var validAt = if (isLeft) validAtL else validAtR
+        var gapFrom = if (isLeft) gapFromL else gapFromR
+
+        if (!readable) {
+            if (gapFrom == NEVER) gapFrom = nowMs
+            if (validAt != NEVER && nowMs - validAt > maxGap) {
+                // 太长不可读：下一次可读重新建立基线
+                hasPrev = false
+                pendingReady = -1
+                pendingHits = 0
             }
-            stableL = cL
+            return storeSide(isLeft, hasPrev, lastReady, pendingReady, pendingHits, pendingFirstAt, validAt, gapFrom)
         }
-        if (cR != candR) {
-            candR = cR
-            candCountR = 1
+
+        gapFrom = NEVER
+        validAt = nowMs
+        if (!hasPrev) {
+            hasPrev = true
+            lastReady = ready
+            pendingReady = -1
+            pendingHits = 0
+            return storeSide(isLeft, hasPrev, lastReady, pendingReady, pendingHits, pendingFirstAt, validAt, gapFrom)
+        }
+        if (ready == lastReady) {
+            pendingReady = -1
+            pendingHits = 0
+            return storeSide(isLeft, hasPrev, lastReady, pendingReady, pendingHits, pendingFirstAt, validAt, gapFrom)
+        }
+        if (pendingHits == 0 || pendingReady != ready) {
+            pendingReady = ready
+            pendingHits = 1
+            pendingFirstAt = nowMs
         } else {
-            candCountR++
+            pendingHits++
         }
-        if (candCountR >= 2) {
-            if (stableR >= 0 && cR == stableR - 1) {
-                lastChakraDropRAt = nowMs
-            }
-            stableR = cR
+        if (pendingHits < 2) {
+            return storeSide(isLeft, hasPrev, lastReady, pendingReady, pendingHits, pendingFirstAt, validAt, gapFrom)
+        }
+        // 连续 2 帧确认了变化
+        // 掉 1 颗 = 替身；掉 2 颗以上（大招/换人）只重同步基线，不开始倒计时
+        if (ready == lastReady - 1) {
+            val dropAt = pendingFirstAt
+            if (isLeft) lastChakraDropLAt = dropAt else lastChakraDropRAt = dropAt
+        }
+        // 其他变化（回豆、掉多颗/大招/换人）只更新基线，不开始计时
+        lastReady = ready
+        pendingReady = -1
+        pendingHits = 0
+        storeSide(isLeft, hasPrev, lastReady, pendingReady, pendingHits, pendingFirstAt, validAt, gapFrom)
+    }
+
+    private fun storeSide(
+        isLeft: Boolean, hasPrev: Boolean, lastReady: Int, pendingReady: Int,
+        pendingHits: Int, pendingFirstAt: Long, validAt: Long, gapFrom: Long
+    ) {
+        if (isLeft) {
+            hasPrevL = hasPrev; lastReadyL = lastReady; pendingReadyL = pendingReady
+            pendingHitsL = pendingHits; pendingFirstAtL = pendingFirstAt
+            validAtL = validAt; gapFromL = gapFrom
+        } else {
+            hasPrevR = hasPrev; lastReadyR = lastReady; pendingReadyR = pendingReady
+            pendingHitsR = pendingHits; pendingFirstAtR = pendingFirstAt
+            validAtR = validAt; gapFromR = gapFrom
         }
     }
 
