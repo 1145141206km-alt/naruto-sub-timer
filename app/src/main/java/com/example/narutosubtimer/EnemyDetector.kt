@@ -219,7 +219,7 @@ class EnemyDetector {
         } catch (e: Exception) {
             return Result(false, false, "buf", chakraLeft, chakraRight, 0, -1f, -1f, -1f, -1f, 0L)
         }
-        return process(gw, gh, ds, width, height, top, nowMs, smokeTriggered)
+        return process(buf, rowStride, pixelStride, gw, gh, ds, width, height, top, nowMs, smokeTriggered)
     }
 
     private fun loadBuffer(
@@ -248,6 +248,9 @@ class EnemyDetector {
     }
 
     private fun process(
+        buf: ByteBuffer,
+        rowStride: Int,
+        pixelStride: Int,
         gw: Int,
         gh: Int,
         ds: Int,
