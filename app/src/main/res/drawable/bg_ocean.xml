@@ -27,4 +27,18 @@
         android:pathData="M30,640 Q20,600 35,570 Q45,550 35,530" />
     <path android:strokeColor="#3B5BDB" android:strokeWidth="3" android:fillAlpha="0.35"
         android:pathData="M48,640 Q60,610 50,580" />
+    <!-- 可爱装饰：爱心和小星星 -->
+    <path android:fillColor="#FF9BB8" android:fillAlpha="0.30"
+        android:pathData="M300,220 C300,214 291,212 291,220 C291,226 300,231 300,235 C300,231 309,226 309,220 C309,212 300,214 300,220 Z" />
+    <path android:fillColor="#FFD166" android:fillAlpha="0.35"
+        android:pathData="M60,300 L63,308 L71,308 L65,313 L67,321 L60,316 L53,321 L55,313 L49,308 L57,308 Z" />
+    <path android:fillColor="#FFD166" android:fillAlpha="0.30"
+        android:pathData="M330,380 L332,386 L338,386 L333,390 L335,396 L330,392 L325,396 L327,390 L322,386 L328,386 Z" />
+    <path android:fillColor="#B8F2E6" android:fillAlpha="0.30" android:pathData="M120,80 m-6,0 a6,6 0,1 1,12 0 a6,6 0,1 1,-12 0" />
+    <path android:fillColor="#B8F2E6" android:fillAlpha="0.22" android:pathData="M138,60 m-3,0 a3,3 0,1 1,6 0 a3,3 0,1 1,-6 0" />
+    <!-- 小鲸鱼剪影 -->
+    <path android:fillColor="#5B8DEF" android:fillAlpha="0.22"
+        android:pathData="M70,520 C70,508 88,504 100,512 C106,516 108,524 104,530 C96,540 70,538 70,520 Z" />
+    <path android:fillColor="#5B8DEF" android:fillAlpha="0.22"
+        android:pathData="M104,520 L114,512 L114,528 Z" />
 </vector>
