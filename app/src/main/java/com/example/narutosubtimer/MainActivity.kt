@@ -65,6 +65,8 @@ class MainActivity : Activity(), TimerCore.Listener {
     private var overlaySize = FloatingTimerService.DEFAULT_SIZE
     private var overlayColor = FloatingTimerService.DEFAULT_COLOR
     private var myName = ""
+    private var manualSide = -1
+    private var calibrating = false
 
     private val refresher = object : Runnable {
         override fun run() {
@@ -82,6 +84,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             .coerceIn(FloatingTimerService.MIN_SIZE, FloatingTimerService.MAX_SIZE)
         overlayColor = prefs.getInt(FloatingTimerService.KEY_COLOR, FloatingTimerService.DEFAULT_COLOR)
         myName = prefs.getString(AutoDetector.KEY_MY_NAME, "") ?: ""
+        manualSide = prefs.getInt("manual_side", -1)
         roiLeft = ChakraCounter.decode(prefs.getString(ChakraCounter.KEY_ROI_LEFT, null))
         roiRight = ChakraCounter.decode(prefs.getString(ChakraCounter.KEY_ROI_RIGHT, null))
         buildUi()
@@ -305,7 +308,7 @@ class MainActivity : Activity(), TimerCore.Listener {
 
     private fun buildDetectPage(box: LinearLayout) {
         box.addView(pageTitle("自动识别敌方替身"))
-        box.addView(pageHint("先用名字判断我方在哪一侧，再判断敌方替身冷却。"))
+        box.addView(pageHint("先用名字判断我方在哪一侧，再判断敌方替身冷却。\n若名字识别不准，可手动选「我方在左 / 我方在右」；再点「重新校准查克拉」用当前画面校准。"))
 
         autoButton = Button(this).apply {
             text = "开启自动识别敌方替身"
@@ -318,6 +321,43 @@ class MainActivity : Activity(), TimerCore.Listener {
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(56)
         ).apply { topMargin = dp(12) })
+
+        // 手动指定我方方位（OCR 认不准时的兜底，优先级高于 OCR）
+        val sideRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val myLeftBtn = Button(this).apply {
+            text = "我方在左"
+            textSize = 13f
+            setOnClickListener { setManualSide(EnemyDetector.SIDE_LEFT) }
+        }
+        val myRightBtn = Button(this).apply {
+            text = "我方在右"
+            textSize = 13f
+            setOnClickListener { setManualSide(EnemyDetector.SIDE_RIGHT) }
+        }
+        val myAutoBtn = Button(this).apply {
+            text = "按名字自动"
+            textSize = 13f
+            setOnClickListener { setManualSide(-1) }
+        }
+        for (b in arrayOf(myLeftBtn, myRightBtn, myAutoBtn)) {
+            sideRow.addView(b, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            })
+        }
+        box.addView(sideRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+
+        val calibrateBtn = Button(this).apply {
+            text = "用当前画面重新校准查克拉"
+            textSize = 13f
+            setOnClickListener { calibrateChakraFromLive() }
+        }
+        box.addView(calibrateBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(42)
+        ).apply { topMargin = dp(6) })
 
         box.addView(TextView(this).apply {
             setTextColor(C_MUTED)
@@ -775,7 +815,7 @@ class MainActivity : Activity(), TimerCore.Listener {
                 "2. 「识别」页开启自动识别并授权录屏\n" +
                 "3. 「悬浮窗」页开启悬浮条并调大小颜色\n" +
                 "4. 回到游戏，画面顶部名字栏保持可见\n\n" +
-                "版本：2.7"
+                "版本：2.8"
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -811,6 +851,51 @@ class MainActivity : Activity(), TimerCore.Listener {
             val sel = i == currentPage
             b.setTextColor(if (sel) Color.WHITE else C_TEXT)
             b.background = roundedBackground(if (sel) C_AUTO else C_CARD, 12f)
+        }
+    }
+
+    private fun setManualSide(side: Int) {
+        manualSide = side
+        prefs.edit().putInt("manual_side", side).apply()
+        AutoDetector.setManualSide(side)
+        Toast.makeText(
+            this,
+            when (side) {
+                EnemyDetector.SIDE_LEFT -> "已手动设为我方在左，敌方在右"
+                EnemyDetector.SIDE_RIGHT -> "已手动设为我方在右，敌方在左"
+                else -> "已恢复按名字自动识别敌我"
+            },
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshAutoStatus()
+    }
+
+    private fun calibrateChakraFromLive() {
+        if (!AutoDetector.isRunning()) {
+            Toast.makeText(this, "请先开启自动识别并进入对战画面", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (calibrating) return
+        calibrating = true
+        Toast.makeText(this, "正在用当前画面校准查克拉位置…", Toast.LENGTH_SHORT).show()
+        AutoDetector.requestScreenshot { bmp ->
+            runOnUiThread {
+                calibrating = false
+                if (bmp == null) {
+                    Toast.makeText(this, "校准失败，画面还没准备好", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val roi = ChakraCounter.autoDetectRoi(bmp)
+                if (roi == null) {
+                    Toast.makeText(this, "没找到清晰的查克拉菱形，请在双方血条都可见时再校准", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                roiLeft = roi.first
+                roiRight = roi.second
+                saveChakraRoi()
+                Toast.makeText(this, "已校准查克拉位置，可到「截图」页核对框选", Toast.LENGTH_LONG).show()
+                refreshAutoStatus()
+            }
         }
     }
 
@@ -985,12 +1070,17 @@ class MainActivity : Activity(), TimerCore.Listener {
         val err = AutoDetector.lastError
         val sens = arrayOf("低", "中", "高")[sensLevel]
         if (::sideStatus.isInitialized) {
+            val side = if (manualSide >= 0) manualSide else AutoDetector.lastMySide
             sideStatus.text = when {
+                manualSide == EnemyDetector.SIDE_RIGHT ->
+                    "我方方位：手动指定在右 → 敌方在左（正在监测左侧查克拉）"
+                manualSide == EnemyDetector.SIDE_LEFT ->
+                    "我方方位：手动指定在左 → 敌方在右（正在监测右侧查克拉）"
                 myName.isEmpty() ->
-                    "我方方位：请先输入我方游戏名字并保存"
-                !AutoDetector.lastSideDetected || AutoDetector.lastMySide < 0 ->
-                    "我方方位：等待 OCR 识别名字「$myName」（已识别 ${AutoDetector.lastOcrRuns} 次）"
-                AutoDetector.lastMySide == EnemyDetector.SIDE_RIGHT ->
+                    "我方方位：请先输入我方游戏名字并保存，或点上方手动选边"
+                side < 0 ->
+                    "我方方位：等待 OCR 识别名字「$myName」（已识别 ${AutoDetector.lastOcrRuns} 次，可手动选边）"
+                side == EnemyDetector.SIDE_RIGHT ->
                     "我方方位：名字「$myName」在右 → 我方在右，敌方在左"
                 else ->
                     "我方方位：名字「$myName」在左 → 我方在左，敌方在右"
