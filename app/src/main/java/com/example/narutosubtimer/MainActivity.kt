@@ -549,8 +549,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             onBoxSelected = { side, norm ->
                 val bandH = if (shotBandH > 0) shotBandH else (shotBitmap?.height ?: 1)
                 val fullH = if (shotFullH > 0) shotFullH else (shotBitmap?.height ?: bandH)
-                val bandNorm = ChakraCounter.mapFullToBand(norm, shotBandTop, bandH, fullH)
-                if (side == 0) roiLeft = bandNorm else roiRight = bandNorm
+                if (side == 0) roiLeft = norm else roiRight = norm
                 saveChakraRoi()
                 refreshShotStatus()
             }
@@ -590,8 +589,8 @@ class MainActivity : Activity(), TimerCore.Listener {
                 roiRight = null
                 val bandH = if (shotBandH > 0) shotBandH else (shotBitmap?.height ?: 1)
                 val fullH = if (shotFullH > 0) shotFullH else (shotBitmap?.height ?: bandH)
-                shotView.boxLeft = ChakraCounter.mapBandToFull(ChakraCounter.DEFAULT_LEFT, shotBandTop, bandH, fullH)
-                shotView.boxRight = ChakraCounter.mapBandToFull(ChakraCounter.DEFAULT_RIGHT, shotBandTop, bandH, fullH)
+                shotView.boxLeft = ChakraCounter.DEFAULT_LEFT
+                shotView.boxRight = ChakraCounter.DEFAULT_RIGHT
                 saveChakraRoi()
                 refreshShotStatus()
             }
@@ -683,8 +682,8 @@ class MainActivity : Activity(), TimerCore.Listener {
             shotBandH = band?.let { it[1] - it[0] } ?: scaled.height
             shotFullH = scaled.height
             shotView.setImageBitmap(scaled)
-            shotView.boxLeft = ChakraCounter.mapBandToFull(roiLeft ?: ChakraCounter.DEFAULT_LEFT, shotBandTop, shotBandH, shotFullH)
-            shotView.boxRight = ChakraCounter.mapBandToFull(roiRight ?: ChakraCounter.DEFAULT_RIGHT, shotBandTop, shotBandH, shotFullH)
+            shotView.boxLeft = (roiLeft ?: ChakraCounter.DEFAULT_LEFT)
+            shotView.boxRight = (roiRight ?: ChakraCounter.DEFAULT_RIGHT)
             refreshShotStatus()
         } catch (e: Exception) {
             Toast.makeText(this, "读取图片失败：" + e.javaClass.simpleName, Toast.LENGTH_SHORT).show()
@@ -715,8 +714,8 @@ class MainActivity : Activity(), TimerCore.Listener {
                 shotBandH = band?.let { it[1] - it[0] } ?: bmp.height
                 shotFullH = bmp.height
                 shotView.setImageBitmap(bmp)
-                shotView.boxLeft = ChakraCounter.mapBandToFull(roiLeft ?: ChakraCounter.DEFAULT_LEFT, shotBandTop, shotBandH, shotFullH)
-                shotView.boxRight = ChakraCounter.mapBandToFull(roiRight ?: ChakraCounter.DEFAULT_RIGHT, shotBandTop, shotBandH, shotFullH)
+                shotView.boxLeft = (roiLeft ?: ChakraCounter.DEFAULT_LEFT)
+                shotView.boxRight = (roiRight ?: ChakraCounter.DEFAULT_RIGHT)
                 shotStatus.text = "已截取当前画面 ${bmp.width}x${bmp.height}，正在识别名字和查克拉…"
                 analyzeScreenshot()
             }
@@ -736,10 +735,8 @@ class MainActivity : Activity(), TimerCore.Listener {
         val bandTop = shotBandTop
         val bandH = if (shotBandH > 0) shotBandH else bmp.height
         val fullH = if (shotFullH > 0) shotFullH else bmp.height
-        val lBand = roiLeft ?: ChakraCounter.DEFAULT_LEFT
-        val rBand = roiRight ?: ChakraCounter.DEFAULT_RIGHT
-        val l = ChakraCounter.mapBandToFull(lBand, bandTop, bandH, fullH)
-        val r = ChakraCounter.mapBandToFull(rBand, bandTop, bandH, fullH)
+        val l = roiLeft ?: ChakraCounter.DEFAULT_LEFT
+        val r = roiRight ?: ChakraCounter.DEFAULT_RIGHT
         val stL = ChakraCounter.readStates(bmp, l, false)
         val stR = ChakraCounter.readStates(bmp, r, true)
         val cL = ChakraCounter.countLit(stL)
@@ -774,8 +771,8 @@ class MainActivity : Activity(), TimerCore.Listener {
         val bandTop = shotBandTop
         val bandH = if (shotBandH > 0) shotBandH else bmp.height
         val fullH = if (shotFullH > 0) shotFullH else bmp.height
-        val l = ChakraCounter.mapBandToFull(roiLeft ?: ChakraCounter.DEFAULT_LEFT, bandTop, bandH, fullH)
-        val r = ChakraCounter.mapBandToFull(roiRight ?: ChakraCounter.DEFAULT_RIGHT, bandTop, bandH, fullH)
+        val l = roiLeft ?: ChakraCounter.DEFAULT_LEFT
+        val r = roiRight ?: ChakraCounter.DEFAULT_RIGHT
         val cL = ChakraCounter.countLit(ChakraCounter.readStates(bmp, l, false))
         val cR = ChakraCounter.countLit(ChakraCounter.readStates(bmp, r, true))
         val cLT = if (cL < 0) "不可判定" else "$cL / 4"
