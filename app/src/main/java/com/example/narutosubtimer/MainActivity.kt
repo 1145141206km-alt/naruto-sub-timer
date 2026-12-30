@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -18,9 +19,10 @@ import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
-import android.graphics.drawable.AnimationDrawable
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -40,6 +42,9 @@ class MainActivity : Activity(), TimerCore.Listener {
     private lateinit var nameInput: EditText
     private val sensButtons = arrayOfNulls<Button>(3)
     private val colorButtons = ArrayList<Pair<Button, Int>>()
+    private val pageTabs = ArrayList<Button>()
+    private val pages = ArrayList<ScrollView>()
+    private var currentPage = 0
     private lateinit var prefs: SharedPreferences
 
     private val handler = Handler(Looper.getMainLooper())
@@ -99,20 +104,75 @@ class MainActivity : Activity(), TimerCore.Listener {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
             background = getDrawable(R.drawable.bg_ocean)
-            setPadding(dp(20), dp(32), dp(20), dp(24))
+            setPadding(dp(10), dp(24), dp(10), dp(8))
         }
 
-        val fishBanner = ImageView(this).apply {
+        // 顶部页面切换栏
+        val tabRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val tabLabels = arrayOf("计时", "识别", "悬浮窗", "主题")
+        for (i in tabLabels.indices) {
+            val tab = Button(this).apply {
+                text = tabLabels[i]
+                textSize = 14f
+                setOnClickListener { showPage(i) }
+            }
+            pageTabs.add(tab)
+            tabRow.addView(tab, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            })
+        }
+        root.addView(tabRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        val content = FrameLayout(this)
+        root.addView(content, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
+
+        // 第 1 页：计时（含我方名字输入）
+        // 第 2 页：自动识别
+        // 第 3 页：悬浮窗设置
+        // 第 4 页：主题说明
+        for (i in 0 until 4) {
+            val page = ScrollView(this).apply { isFillViewport = true }
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(16), dp(10), dp(16), dp(24))
+            }
+            when (i) {
+                0 -> buildTimerPage(box)
+                1 -> buildDetectPage(box)
+                2 -> buildOverlayPage(box)
+                else -> buildThemePage(box)
+            }
+            page.addView(box)
+            content.addView(page, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            pages.add(page)
+        }
+
+        setContentView(root)
+        showPage(0)
+    }
+
+    private fun buildTimerPage(box: LinearLayout) {
+        val banner = ImageView(this).apply {
             setImageResource(R.drawable.whale_girl_banner)
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        root.addView(fishBanner, LinearLayout.LayoutParams(
-            dp(220),
-            dp(92)
-        ).apply { bottomMargin = dp(2) })
+        box.addView(banner, LinearLayout.LayoutParams(dp(220), dp(92)).apply { bottomMargin = dp(2) })
 
         // 会动的大肥鱼（官方鲸娘像素动画 8 帧）
         val whaleAnim = ImageView(this).apply {
@@ -122,19 +182,48 @@ class MainActivity : Activity(), TimerCore.Listener {
                 (background as? AnimationDrawable)?.let { if (!it.isRunning) it.start() }
             }
         }
-        root.addView(whaleAnim, LinearLayout.LayoutParams(
-            dp(96),
-            dp(94)
-        ).apply { bottomMargin = dp(2) })
+        box.addView(whaleAnim, LinearLayout.LayoutParams(dp(96), dp(94)).apply { bottomMargin = dp(2) })
 
-        val title = TextView(this).apply {
+        box.addView(TextView(this).apply {
             text = "大肥鱼 · 鲸娘替身计时"
             setTextColor(C_FOAM)
-            textSize = 24f
+            textSize = 22f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             gravity = Gravity.CENTER
+        })
+
+        box.addView(TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            text = "我方游戏名字（按名字判断敌我，不靠红蓝圈）"
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+
+        val nameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        nameInput = EditText(this).apply {
+            setText(myName)
+            hint = "例如：干饭人"
+            textSize = 15f
+            setTextColor(C_TEXT)
+            setHintTextColor(C_MUTED)
+            isSingleLine = true
+            background = roundedBackground(C_CARD, 10f)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
         }
-        root.addView(title)
+        val saveNameBtn = Button(this).apply {
+            text = "保存"
+            textSize = 14f
+            setOnClickListener { saveMyName() }
+        }
+        nameRow.addView(nameInput, LinearLayout.LayoutParams(0, dp(48), 1f))
+        nameRow.addView(saveNameBtn, LinearLayout.LayoutParams(dp(72), dp(48)))
+        box.addView(nameRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4) })
 
         timeText = TextView(this).apply {
             setTextColor(C_ACCENT)
@@ -142,17 +231,17 @@ class MainActivity : Activity(), TimerCore.Listener {
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             gravity = Gravity.CENTER
         }
-        root.addView(timeText, LinearLayout.LayoutParams(
+        box.addView(timeText, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(28) })
+        ).apply { topMargin = dp(18) })
 
         statusText = TextView(this).apply {
             setTextColor(C_MUTED)
             textSize = 16f
             gravity = Gravity.CENTER
         }
-        root.addView(statusText, LinearLayout.LayoutParams(
+        box.addView(statusText, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8) })
@@ -164,10 +253,124 @@ class MainActivity : Activity(), TimerCore.Listener {
             background = roundedBackground(C_ACCENT, 14f)
             setOnClickListener { toggleTimer() }
         }
-        root.addView(startButton, LinearLayout.LayoutParams(
+        box.addView(startButton, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(56)
-        ).apply { topMargin = dp(36) })
+        ).apply { topMargin = dp(22) })
+
+        val shortcutRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val detectShortcut = Button(this).apply {
+            text = "识别设置"
+            textSize = 14f
+            setTextColor(C_TEXT)
+            background = roundedBackground(C_CARD, 12f)
+            setOnClickListener { showPage(1) }
+        }
+        val overlayShortcut = Button(this).apply {
+            text = "悬浮窗设置"
+            textSize = 14f
+            setTextColor(C_TEXT)
+            background = roundedBackground(C_CARD, 12f)
+            setOnClickListener { showPage(2) }
+        }
+        shortcutRow.addView(detectShortcut, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            setMargins(dp(3), 0, dp(3), 0)
+        })
+        shortcutRow.addView(overlayShortcut, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            setMargins(dp(3), 0, dp(3), 0)
+        })
+        box.addView(shortcutRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+    }
+
+    private fun buildDetectPage(box: LinearLayout) {
+        box.addView(pageTitle("自动识别敌方替身"))
+        box.addView(pageHint("先用名字判断我方在哪一侧，再判断敌方替身冷却。"))
+
+        autoButton = Button(this).apply {
+            text = "开启自动识别敌方替身"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            background = roundedBackground(C_AUTO, 14f)
+            setOnClickListener { toggleAutoDetect() }
+        }
+        box.addView(autoButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(56)
+        ).apply { topMargin = dp(12) })
+
+        box.addView(TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            text = "识别灵敏度"
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(14) })
+
+        val sensRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val labels = arrayOf("低", "中", "高")
+        for (i in 0 until 3) {
+            val b = Button(this).apply {
+                text = labels[i]
+                textSize = 16f
+                setOnClickListener { setSensitivity(i) }
+            }
+            sensButtons[i] = b
+            sensRow.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            })
+        }
+        box.addView(sensRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+
+        sideStatus = TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            text = "我方方位：等待名字识别"
+        }
+        box.addView(sideStatus, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
+
+        autoStatus = TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            text = "自动识别未开启"
+        }
+        box.addView(autoStatus, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+
+        box.addView(TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            text = "提示：自动识别需要先在上方「计时」页填好我方名字并保存；\n识别名字时保持游戏画面顶部名字栏可见。"
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(14) })
+    }
+
+    private fun buildOverlayPage(box: LinearLayout) {
+        box.addView(pageTitle("悬浮条设置"))
+        box.addView(pageHint("在游戏画面上显示替身剩余时间，可调大小和颜色。"))
 
         overlayButton = Button(this).apply {
             text = "开启悬浮窗"
@@ -176,22 +379,21 @@ class MainActivity : Activity(), TimerCore.Listener {
             background = roundedBackground(C_CARD, 14f)
             setOnClickListener { toggleOverlay() }
         }
-        root.addView(overlayButton, LinearLayout.LayoutParams(
+        box.addView(overlayButton, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(56)
-        ).apply { topMargin = dp(12) })
+        ).apply { topMargin = dp(16) })
 
-        // 悬浮窗大小与颜色设置
         sizeLabel = TextView(this).apply {
             setTextColor(C_MUTED)
-            textSize = 13f
+            textSize = 14f
             gravity = Gravity.CENTER
             text = "悬浮条高度：${overlaySize}dp"
         }
-        root.addView(sizeLabel, LinearLayout.LayoutParams(
+        box.addView(sizeLabel, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(14) })
+        ).apply { topMargin = dp(16) })
 
         sizeSeek = SeekBar(this).apply {
             max = FloatingTimerService.MAX_SIZE - FloatingTimerService.MIN_SIZE
@@ -206,21 +408,20 @@ class MainActivity : Activity(), TimerCore.Listener {
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
         }
-        root.addView(sizeSeek, LinearLayout.LayoutParams(
+        box.addView(sizeSeek, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
-        val colorTitle = TextView(this).apply {
+        box.addView(TextView(this).apply {
             setTextColor(C_MUTED)
             textSize = 13f
             gravity = Gravity.CENTER
             text = "悬浮窗颜色"
-        }
-        root.addView(colorTitle, LinearLayout.LayoutParams(
+        }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(6) })
+        ).apply { topMargin = dp(10) })
 
         val colorRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -247,99 +448,84 @@ class MainActivity : Activity(), TimerCore.Listener {
                 }
             }
             colorButtons.add(b to c)
-            colorRow.addView(b, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+            colorRow.addView(b, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            })
         }
-        root.addView(colorRow, LinearLayout.LayoutParams(
+        box.addView(colorRow, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(4) })
+        ).apply { topMargin = dp(6) })
+    }
 
-        autoButton = Button(this).apply {
-            text = "开启自动识别敌方替身"
-            setTextColor(Color.WHITE)
-            textSize = 18f
-            background = roundedBackground(C_AUTO, 14f)
-            setOnClickListener { toggleAutoDetect() }
-        }
-        root.addView(autoButton, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(56)
-        ).apply { topMargin = dp(12) })
+    private fun buildThemePage(box: LinearLayout) {
+        box.addView(pageTitle("鲸娘 · 大肥鱼主题"))
 
-        val sensRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+        val banner = ImageView(this).apply {
+            setImageResource(R.drawable.whale_girl_banner)
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        val labels = arrayOf("低", "中", "高")
-        for (i in 0 until 3) {
-            val b = Button(this).apply {
-                text = labels[i]
-                textSize = 16f
-                setOnClickListener { setSensitivity(i) }
+        box.addView(banner, LinearLayout.LayoutParams(dp(240), dp(100)).apply { topMargin = dp(10) })
+
+        val whaleAnim = ImageView(this).apply {
+            setBackgroundResource(R.drawable.whale_girl_anim)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            post {
+                (background as? AnimationDrawable)?.let { if (!it.isRunning) it.start() }
             }
-            sensButtons[i] = b
-            sensRow.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f))
         }
-        root.addView(sensRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(12) })
+        box.addView(whaleAnim, LinearLayout.LayoutParams(dp(110), dp(108)).apply { topMargin = dp(8) })
 
-        val nameTitle = TextView(this).apply {
-            setTextColor(C_MUTED)
-            textSize = 13f
-            gravity = Gravity.CENTER
-            text = "我方游戏名字（用于识别敌我，不靠红蓝圈）"
-        }
-        root.addView(nameTitle, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(12) })
-
-        val nameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        nameInput = EditText(this).apply {
-            setText(myName)
-            hint = "例如：干饭人"
-            textSize = 15f
+        box.addView(TextView(this).apply {
             setTextColor(C_TEXT)
-            setHintTextColor(C_MUTED)
-            isSingleLine = true
-        }
-        val saveNameBtn = Button(this).apply {
-            text = "保存"
             textSize = 14f
-            setOnClickListener { saveMyName() }
-        }
-        nameRow.addView(nameInput, LinearLayout.LayoutParams(0, dp(48), 1f))
-        nameRow.addView(saveNameBtn, LinearLayout.LayoutParams(dp(72), dp(48)))
-        root.addView(nameRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(4) })
-
-        sideStatus = TextView(this).apply {
-            setTextColor(C_MUTED)
-            textSize = 13f
             gravity = Gravity.CENTER
-            text = "我方方位：等待名字识别"
-        }
-        root.addView(sideStatus, LinearLayout.LayoutParams(
+            lineSpacingExtra = dp(4)
+            text = "主题：蓝发鲸娘（大肥鱼）像素女仆\n" +
+                "颜色：鲸娘蓝 / 鲸娘浅蓝 / 海雾蓝 / 女仆粉\n\n" +
+                "使用步骤：\n" +
+                "1. 「计时」页填写我方游戏名字并保存\n" +
+                "2. 「识别」页开启自动识别并授权录屏\n" +
+                "3. 「悬浮窗」页开启悬浮条并调大小颜色\n" +
+                "4. 回到游戏，画面顶部名字栏保持可见\n\n" +
+                "版本：2.4"
+        }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(8) })
+        ).apply { topMargin = dp(12) })
+    }
 
-        autoStatus = TextView(this).apply {
-            setTextColor(C_MUTED)
-            textSize = 13f
-            gravity = Gravity.CENTER
-            text = "自动识别未开启"
+    private fun pageTitle(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(C_FOAM)
+        textSize = 22f
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        gravity = Gravity.CENTER
+    }
+
+    private fun pageHint(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(C_MUTED)
+        textSize = 13f
+        gravity = Gravity.CENTER
+    }
+
+    private fun showPage(index: Int) {
+        currentPage = index.coerceIn(0, pages.size - 1)
+        for (i in pages.indices) {
+            pages[i].visibility = if (i == currentPage) ScrollView.VISIBLE else ScrollView.GONE
         }
-        root.addView(autoStatus, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(10) })
+        refreshTabs()
+    }
 
-        setContentView(root)
+    private fun refreshTabs() {
+        for (i in pageTabs.indices) {
+            val b = pageTabs[i]
+            val sel = i == currentPage
+            b.setTextColor(if (sel) Color.WHITE else C_TEXT)
+            b.background = roundedBackground(if (sel) C_AUTO else C_CARD, 12f)
+        }
     }
 
     private fun saveOverlayStyle() {
@@ -496,6 +682,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             }
             btn.background = d
         }
+        refreshTabs()
     }
 
     private fun refreshAutoStatus() {
