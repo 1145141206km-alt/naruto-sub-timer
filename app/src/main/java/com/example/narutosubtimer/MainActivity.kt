@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
+import android.graphics.drawable.AnimationDrawable
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -104,17 +105,30 @@ class MainActivity : Activity(), TimerCore.Listener {
         }
 
         val fishBanner = ImageView(this).apply {
-            setImageResource(R.drawable.fish_banner)
+            setImageResource(R.drawable.whale_girl_banner)
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         root.addView(fishBanner, LinearLayout.LayoutParams(
-            dp(180),
-            dp(116)
-        ).apply { bottomMargin = dp(4) })
+            dp(220),
+            dp(92)
+        ).apply { bottomMargin = dp(2) })
+
+        // 会动的大肥鱼（官方鲸娘像素动画 8 帧）
+        val whaleAnim = ImageView(this).apply {
+            setBackgroundResource(R.drawable.whale_girl_anim)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            post {
+                (background as? AnimationDrawable)?.let { if (!it.isRunning) it.start() }
+            }
+        }
+        root.addView(whaleAnim, LinearLayout.LayoutParams(
+            dp(96),
+            dp(94)
+        ).apply { bottomMargin = dp(2) })
 
         val title = TextView(this).apply {
-            text = "大肥鱼替身计时"
+            text = "大肥鱼 · 鲸娘替身计时"
             setTextColor(C_FOAM)
             textSize = 24f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
@@ -213,14 +227,15 @@ class MainActivity : Activity(), TimerCore.Listener {
             gravity = Gravity.CENTER
         }
         val palette = intArrayOf(
-            0xFF088395.toInt(), // 海洋青
-            0xFFFF9F1C.toInt(), // 鱼橙
-            0xFFFFBF69.toInt(), // 鱼黄
-            0xFF2EC4B6.toInt(), // 浅海绿
-            0xFF0A4D68.toInt(), // 深海蓝
-            0xFF3D9BFF.toInt(), // 天蓝
-            0xFFF4F7FB.toInt(), // 白
-            0xFF161D28.toInt()  // 黑
+            0xFF8FB8FF.toInt(), // 鲸娘浅蓝
+            0xFF3B5BDB.toInt(), // 鲸娘蓝
+            0xFFFFFFFF.toInt(), // 女仆白
+            0xFFB8CCFF.toInt(), // 海雾蓝
+            0xFF6FA8FF.toInt(), // 海水蓝
+            0xFF173A6B.toInt(), // 深海蓝
+            0xFF0B1B3A.toInt(), // 夜空蓝
+            0xFF0B1B3A.toInt()  // 重复占位
+
         )
         for (c in palette) {
             val b = Button(this).apply {
@@ -566,13 +581,13 @@ class MainActivity : Activity(), TimerCore.Listener {
 
     companion object {
         private const val REQ_PROJECTION = 41
-        private const val C_BG = 0xFF062A3A.toInt()
-        private const val C_CARD = 0xFF0A4D68.toInt()
-        private const val C_ACCENT = 0xFFFF9F1C.toInt()
-        private const val C_AUTO = 0xFF088395.toInt()
-        private const val C_TEXT = 0xFFFFF3D6.toInt()
-        private const val C_MUTED = 0xFFB8F2E6.toInt()
-        private const val C_GOOD = 0xFF2EC4B6.toInt()
-        private const val C_FOAM = 0xFFB8F2E6.toInt()
+        private const val C_BG = 0xFF0B1B3A.toInt()
+        private const val C_CARD = 0xFF173A6B.toInt()
+        private const val C_ACCENT = 0xFF8FB8FF.toInt()
+        private const val C_AUTO = 0xFF3B5BDB.toInt()
+        private const val C_TEXT = 0xFFFFFFFF.toInt()
+        private const val C_MUTED = 0xFFB8CCFF.toInt()
+        private const val C_GOOD = 0xFF8FB8FF.toInt()
+        private const val C_FOAM = 0xFFB8CCFF.toInt()
     }
 }
