@@ -30,8 +30,8 @@ class AutoDetector private constructor(
     }
 
     companion object {
-        private const val MAX_SIDE = 1280
-        private const val MIN_FRAME_GAP_MS = 50L
+        private const val MAX_SIDE = 1600
+        private const val MIN_FRAME_GAP_MS = 33L
         const val KEY_SENS = "sensitivity"
         const val KEY_MY_SIDE = "my_side"
 
@@ -87,6 +87,11 @@ class AutoDetector private constructor(
 
         fun setMyName(name: String) {
             NameSideDetector.setMyName(name)
+        }
+
+        /** 手动指定我方方位优先于 OCR；-1 恢复按名字自动。 */
+        fun setManualSide(side: Int) {
+            sInstance?.setManualSide(side)
         }
 
 
@@ -165,11 +170,25 @@ class AutoDetector private constructor(
     private var active = false
     private var destroyed = false
     @Volatile private var shotCallback: ((Bitmap?) -> Unit)? = null
+    @Volatile private var manualSide = -1
+
+    fun setManualSide(side: Int) {
+        manualSide = side
+        if (side == EnemyDetector.SIDE_LEFT || side == EnemyDetector.SIDE_RIGHT) {
+            enemy.setMySideFromName(side)
+        } else {
+            enemy.setMySide(-1)
+        }
+    }
+
+    @Volatile private var pendingEventAtMs = 0L
 
     private val triggerRun = Runnable {
         if (TimerCore.mode() != TimerCore.RUNNING) {
-            TimerCore.start(byAuto = true)
-            lastTriggerAt = SystemClock.elapsedRealtime()
+            val now = SystemClock.elapsedRealtime()
+            val offset = if (pendingEventAtMs > 0L) (now - pendingEventAtMs).coerceIn(0L, 1500L) else 0L
+            TimerCore.start(byAuto = true, elapsedOffsetMs = offset)
+            lastTriggerAt = now
         }
     }
 
@@ -211,7 +230,9 @@ class AutoDetector private constructor(
                 buf, w, h, plane.rowStride, plane.pixelStride,
                 res.top, res.bottom, now
             )
-            if (nameSideResult >= 0) {
+            if (manualSide == EnemyDetector.SIDE_LEFT || manualSide == EnemyDetector.SIDE_RIGHT) {
+                enemy.setMySideFromName(manualSide)
+            } else if (nameSideResult >= 0) {
                 enemy.setMySideFromName(nameSideResult)
             } else if (!enemy.sideDetected) {
                 // 名字还没识别出来时，不要用任何颜色去猜敌我：关闭查克拉方位判定，避免误判
@@ -238,6 +259,7 @@ class AutoDetector private constructor(
             }
             if (er.triggered) {
                 lastTriggerAt = now
+                pendingEventAtMs = er.eventAtMs
                 mainHandler.post(triggerRun)
             }
         } catch (e: Exception) {
@@ -275,6 +297,10 @@ class AutoDetector private constructor(
                 ChakraCounter.decode(prefs().getString(ChakraCounter.KEY_ROI_LEFT, null)),
                 ChakraCounter.decode(prefs().getString(ChakraCounter.KEY_ROI_RIGHT, null))
             )
+            manualSide = prefs().getInt("manual_side", -1)
+            if (manualSide == EnemyDetector.SIDE_LEFT || manualSide == EnemyDetector.SIDE_RIGHT) {
+                enemy.setMySideFromName(manualSide)
+            }
             projection.registerCallback(projectionCallback, mainHandler)
             displayManager = appCtx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
             val dm = displayManager ?: return false
