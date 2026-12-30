@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.narutosubtimer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "2.2"
+        versionCode = 15
+        versionName = "2.4"
     }
 
     signingConfigs {
