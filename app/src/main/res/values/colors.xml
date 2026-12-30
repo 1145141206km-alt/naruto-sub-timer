@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ocean_deep">#062A3A</color>
-    <color name="ocean_bg">#0A4D68</color>
-    <color name="ocean_mid">#088395</color>
-    <color name="ocean_aqua">#2EC4B6</color>
-    <color name="ocean_foam">#B8F2E6</color>
+    <color name="whale_night">#0B1B3A</color>
+    <color name="whale_deep">#122B55</color>
     <color name="whale_blue">#3B5BDB</color>
     <color name="whale_light">#8FB8FF</color>
-    <color name="fish_cream">#FFF3D6</color>
+    <color name="whale_mist">#B8CCFF</color>
+    <color name="whale_cream">#FFF3D6</color>
+    <color name="whale_pink">#FF9BB8</color>
+    <color name="whale_gold">#FFD166</color>
 </resources>
