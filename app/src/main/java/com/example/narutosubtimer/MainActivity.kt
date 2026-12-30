@@ -481,7 +481,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             setTextColor(C_TEXT)
             textSize = 14f
             gravity = Gravity.CENTER
-            lineSpacingExtra = dp(4)
+            setLineSpacing(dp(4).toFloat(), 1f)
             text = "主题：蓝发鲸娘（大肥鱼）像素女仆\n" +
                 "颜色：鲸娘蓝 / 鲸娘浅蓝 / 海雾蓝 / 女仆粉\n\n" +
                 "使用步骤：\n" +
