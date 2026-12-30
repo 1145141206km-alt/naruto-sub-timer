@@ -486,6 +486,19 @@ class MainActivity : Activity(), TimerCore.Listener {
             dp(50)
         ).apply { topMargin = dp(12) })
 
+        // 从实机录屏里直接截取当前游戏画面（需先开启自动识别）
+        val liveShotBtn = Button(this).apply {
+            text = "截取当前游戏画面"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            background = roundedBackground(C_ACCENT, 12f)
+            setOnClickListener { captureLiveScreenshot() }
+        }
+        box.addView(liveShotBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(50)
+        ).apply { topMargin = dp(8) })
+
         shotView = BoxSelectImageView(this).apply {
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -628,6 +641,34 @@ class MainActivity : Activity(), TimerCore.Listener {
         }
     }
 
+    private fun captureLiveScreenshot() {
+        if (!AutoDetector.isRunning()) {
+            Toast.makeText(this, "请先到「识别」页开启自动识别（需要录屏授权），再截取游戏画面", Toast.LENGTH_LONG).show()
+            showPage(1)
+            return
+        }
+        if (shotBusy) return
+        shotBusy = true
+        shotAnalyzeButton.text = "截取中…"
+        shotStatus.text = "正在截取当前游戏画面…"
+        AutoDetector.requestScreenshot { bmp ->
+            runOnUiThread {
+                shotBusy = false
+                shotAnalyzeButton.text = "识别这张图"
+                if (bmp == null) {
+                    shotStatus.text = "截取失败：自动识别未在运行或这一帧还没准备好"
+                    return@runOnUiThread
+                }
+                shotBitmap = bmp
+                shotView.setImageBitmap(bmp)
+                shotView.boxLeft = roiLeft
+                shotView.boxRight = roiRight
+                shotStatus.text = "已截取当前画面 ${bmp.width}x${bmp.height}，正在识别名字和查克拉…"
+                analyzeScreenshot()
+            }
+        }
+    }
+
     private fun analyzeScreenshot() {
         val bmp = shotBitmap
         if (bmp == null) {
@@ -706,7 +747,7 @@ class MainActivity : Activity(), TimerCore.Listener {
                 "2. 「识别」页开启自动识别并授权录屏\n" +
                 "3. 「悬浮窗」页开启悬浮条并调大小颜色\n" +
                 "4. 回到游戏，画面顶部名字栏保持可见\n\n" +
-                "版本：2.5"
+                "版本：2.6"
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
