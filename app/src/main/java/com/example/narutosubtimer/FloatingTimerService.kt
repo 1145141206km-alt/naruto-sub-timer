@@ -40,7 +40,7 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         const val DEFAULT_SIZE = 88
         const val MIN_SIZE = 56
         const val MAX_SIZE = 150
-        const val DEFAULT_COLOR = 0xFF088395.toInt()
+        const val DEFAULT_COLOR = 0xFF8FB8FF.toInt()
         const val DEFAULT_CD = TimerCore.DEFAULT_CD
         const val MIN_CD = TimerCore.MIN_CD
         const val MAX_CD = TimerCore.MAX_CD
