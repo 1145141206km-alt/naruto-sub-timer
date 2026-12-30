@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -98,15 +99,25 @@ class MainActivity : Activity(), TimerCore.Listener {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(C_BG)
-            setPadding(dp(20), dp(48), dp(20), dp(24))
+            background = getDrawable(R.drawable.bg_ocean)
+            setPadding(dp(20), dp(32), dp(20), dp(24))
         }
 
+        val fishBanner = ImageView(this).apply {
+            setImageResource(R.drawable.fish_banner)
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        root.addView(fishBanner, LinearLayout.LayoutParams(
+            dp(180),
+            dp(116)
+        ).apply { bottomMargin = dp(4) })
+
         val title = TextView(this).apply {
-            text = "火影替身计时"
-            setTextColor(C_TEXT)
+            text = "大肥鱼替身计时"
+            setTextColor(C_FOAM)
             textSize = 24f
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             gravity = Gravity.CENTER
         }
         root.addView(title)
@@ -202,12 +213,12 @@ class MainActivity : Activity(), TimerCore.Listener {
             gravity = Gravity.CENTER
         }
         val palette = intArrayOf(
-            0xFFFF7A1A.toInt(), // 橙
-            0xFFFF5A52.toInt(), // 红
-            0xFF35D6A4.toInt(), // 绿
-            0xFF3D9BFF.toInt(), // 蓝
-            0xFFB56BFF.toInt(), // 紫
-            0xFFFFD84D.toInt(), // 黄
+            0xFF088395.toInt(), // 海洋青
+            0xFFFF9F1C.toInt(), // 鱼橙
+            0xFFFFBF69.toInt(), // 鱼黄
+            0xFF2EC4B6.toInt(), // 浅海绿
+            0xFF0A4D68.toInt(), // 深海蓝
+            0xFF3D9BFF.toInt(), // 天蓝
             0xFFF4F7FB.toInt(), // 白
             0xFF161D28.toInt()  // 黑
         )
@@ -555,12 +566,13 @@ class MainActivity : Activity(), TimerCore.Listener {
 
     companion object {
         private const val REQ_PROJECTION = 41
-        private const val C_BG = 0xFF0B0F15.toInt()
-        private const val C_CARD = 0xFF1A2230.toInt()
-        private const val C_ACCENT = 0xFFFF7A1A.toInt()
-        private const val C_AUTO = 0xFF2E7D5B.toInt()
-        private const val C_TEXT = 0xFFF4F7FB.toInt()
-        private const val C_MUTED = 0xFF8B97AA.toInt()
-        private const val C_GOOD = 0xFF35D6A4.toInt()
+        private const val C_BG = 0xFF062A3A.toInt()
+        private const val C_CARD = 0xFF0A4D68.toInt()
+        private const val C_ACCENT = 0xFFFF9F1C.toInt()
+        private const val C_AUTO = 0xFF088395.toInt()
+        private const val C_TEXT = 0xFFFFF3D6.toInt()
+        private const val C_MUTED = 0xFFB8F2E6.toInt()
+        private const val C_GOOD = 0xFF2EC4B6.toInt()
+        private const val C_FOAM = 0xFFB8F2E6.toInt()
     }
 }
