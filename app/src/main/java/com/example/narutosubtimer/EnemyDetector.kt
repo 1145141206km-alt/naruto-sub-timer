@@ -235,21 +235,9 @@ class EnemyDetector {
         val chBottom = (gh * 0.34f).toInt().coerceAtMost(gh)
         var cL = 0
         var cR = 0
-        if (customRoiL != null || customRoiR != null) {
-            // 用户框选了查克拉区域：按横向 4 槽统计亮色菱形
-            if (customRoiL != null) cL = countChakraSlots(customRoiL!!, gw, gh)
-            if (customRoiR != null) cR = countChakraSlots(customRoiR!!, gw, gh)
-            if (customRoiL == null || customRoiR == null) {
-                // 只框了一边时，另一边仍用通用检测兜底
-                val fallback = countChakraComponents(gw, gh, chBottom)
-                if (customRoiL == null) cL = fallback.first
-                if (customRoiR == null) cR = fallback.second
-            }
-        } else {
-            val fallback = countChakraComponents(gw, gh, chBottom)
-            cL = fallback.first
-            cR = fallback.second
-        }
+        // 默认使用按实机截图校准过的左右查克拉横条（4 槽亮色检测），用户框选时用框选区域
+        cL = countChakraSlots(customRoiL ?: ChakraCounter.DEFAULT_LEFT, gw, gh)
+        cR = countChakraSlots(customRoiR ?: ChakraCounter.DEFAULT_RIGHT, gw, gh)
         val chakraOk = (cL in 1..4 || cR in 1..4)
         if (chakraOk) hudValidFrames++
         chakraLeft = cL
