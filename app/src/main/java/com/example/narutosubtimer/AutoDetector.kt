@@ -1,6 +1,7 @@
 package com.example.narutosubtimer
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.content.Intent
 import android.graphics.Point
 import android.graphics.PixelFormat
@@ -106,6 +107,16 @@ class AutoDetector private constructor(
             sInstance?.enemy?.setChakraRoi(left, right)
         }
 
+        /** 抓取当前最新一帧游戏画面（用于截图识别名字和查克拉）。 */
+        fun requestScreenshot(cb: (Bitmap?) -> Unit) {
+            val a = sInstance
+            if (a == null || !a.active) {
+                cb(null)
+            } else {
+                a.shotCallback = cb
+            }
+        }
+
         fun start(c: Context?, resultCode: Int, data: Intent?): Boolean {
             if (sInstance != null) return true
             if (c == null || data == null) return false
@@ -153,6 +164,7 @@ class AutoDetector private constructor(
     private var lastFrameAt = 0L
     private var active = false
     private var destroyed = false
+    @Volatile private var shotCallback: ((Bitmap?) -> Unit)? = null
 
     private val triggerRun = Runnable {
         if (TimerCore.mode() != TimerCore.RUNNING) {
@@ -177,6 +189,16 @@ class AutoDetector private constructor(
             val w = image.width
             val h = image.height
             if (w < 32 || h < 32) return@OnImageAvailableListener
+            val shotCb = shotCallback
+            if (shotCb != null) {
+                shotCallback = null
+                try {
+                    val bmp = bufferToBitmap(buf, w, h, plane.rowStride, plane.pixelStride)
+                    mainHandler.post { shotCb(bmp) }
+                } catch (e: Exception) {
+                    mainHandler.post { shotCb(null) }
+                }
+            }
             val res = detector.analyze(
                 buf, w, h, plane.rowStride, plane.pixelStride, now, overlayRect()
             )
@@ -340,6 +362,28 @@ class AutoDetector private constructor(
             Math.round(r[0] * sx), Math.round(r[1] * sy),
             Math.round(r[2] * sx), Math.round(r[3] * sy)
         )
+    }
+
+    private fun bufferToBitmap(
+        buf: java.nio.ByteBuffer,
+        width: Int,
+        height: Int,
+        rowStride: Int,
+        pixelStride: Int
+    ): Bitmap {
+        val px = IntArray(width * height)
+        for (y in 0 until height) {
+            val base = y * rowStride
+            val off = y * width
+            for (x in 0 until width) {
+                val i = base + x * pixelStride
+                val r = buf.get(i).toInt() and 0xFF
+                val g = buf.get(i + 1).toInt() and 0xFF
+                val b = buf.get(i + 2).toInt() and 0xFF
+                px[off + x] = 0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return Bitmap.createBitmap(px, width, height, Bitmap.Config.ARGB_8888)
     }
 
     private fun shutdown(callProjectionStop: Boolean) {
