@@ -21,8 +21,12 @@ object ScreenshotAnalyzer {
     fun analyzeOcr(bitmap: Bitmap, myName: String, callback: (OcrResult) -> Unit) {
         val w = bitmap.width
         val h = bitmap.height
-        val y0 = (h * 0.025f).toInt().coerceAtLeast(0)
-        val y1 = (h * 0.135f).toInt().coerceIn(y0 + 8, h)
+        // 竖屏截图只有中间一条是游戏画面：先找游戏画面带，名字栏按带内比例裁
+        val band = ChakraCounter.detectBand(bitmap)
+        val bandTop = band?.get(0) ?: 0
+        val bandH = (band?.let { it[1] - it[0] } ?: h).coerceAtLeast(1)
+        val y0 = (bandTop + bandH * 0.025f).toInt().coerceIn(0, h - 8)
+        val y1 = (bandTop + bandH * 0.135f).toInt().coerceIn(y0 + 8, h)
         val half = w / 2
         val leftBmp = cropAndScale(bitmap, 0, y0, half, y1)
         val rightBmp = cropAndScale(bitmap, half, y0, w, y1)
