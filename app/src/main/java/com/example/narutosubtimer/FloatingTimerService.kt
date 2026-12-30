@@ -40,7 +40,7 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         const val DEFAULT_SIZE = 88
         const val MIN_SIZE = 56
         const val MAX_SIZE = 150
-        const val DEFAULT_COLOR = 0xFFFF7A1A.toInt()
+        const val DEFAULT_COLOR = 0xFF088395.toInt()
         const val DEFAULT_CD = TimerCore.DEFAULT_CD
         const val MIN_CD = TimerCore.MIN_CD
         const val MAX_CD = TimerCore.MAX_CD
@@ -151,8 +151,8 @@ class FloatingTimerService : Service(), TimerCore.Listener {
         @Suppress("DEPRECATION")
         return builder
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("替身计时")
-            .setContentText("游戏内显示替身倒计时")
+            .setContentTitle("大肥鱼替身计时")
+            .setContentText("大肥鱼帮你盯着敌方替身倒计时")
             .setOngoing(true)
             .setContentIntent(pi)
             .addAction(0, "关闭悬浮窗", stopPi)
