@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.AnimationDrawable
@@ -40,6 +42,13 @@ class MainActivity : Activity(), TimerCore.Listener {
     private lateinit var sizeSeek: SeekBar
     private lateinit var sideStatus: TextView
     private lateinit var nameInput: EditText
+    private var shotBitmap: Bitmap? = null
+    private lateinit var shotView: BoxSelectImageView
+    private lateinit var shotStatus: TextView
+    private lateinit var shotAnalyzeButton: Button
+    private var roiLeft: FloatArray? = null
+    private var roiRight: FloatArray? = null
+    private var shotBusy = false
     private val sensButtons = arrayOfNulls<Button>(3)
     private val colorButtons = ArrayList<Pair<Button, Int>>()
     private val pageTabs = ArrayList<Button>()
@@ -70,6 +79,8 @@ class MainActivity : Activity(), TimerCore.Listener {
             .coerceIn(FloatingTimerService.MIN_SIZE, FloatingTimerService.MAX_SIZE)
         overlayColor = prefs.getInt(FloatingTimerService.KEY_COLOR, FloatingTimerService.DEFAULT_COLOR)
         myName = prefs.getString(AutoDetector.KEY_MY_NAME, "") ?: ""
+        roiLeft = ChakraCounter.decode(prefs.getString(ChakraCounter.KEY_ROI_LEFT, null))
+        roiRight = ChakraCounter.decode(prefs.getString(ChakraCounter.KEY_ROI_RIGHT, null))
         buildUi()
         // 注意：必须在 buildUi() 之后注册监听，addListener 会立刻回调 onTimerChanged()
         TimerCore.addListener(this)
@@ -113,7 +124,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val tabLabels = arrayOf("计时", "识别", "悬浮窗", "主题")
+        val tabLabels = arrayOf("计时", "识别", "悬浮窗", "截图", "主题")
         for (i in tabLabels.indices) {
             val tab = Button(this).apply {
                 text = tabLabels[i]
@@ -141,7 +152,7 @@ class MainActivity : Activity(), TimerCore.Listener {
         // 第 2 页：自动识别
         // 第 3 页：悬浮窗设置
         // 第 4 页：主题说明
-        for (i in 0 until 4) {
+        for (i in 0 until 5) {
             val page = ScrollView(this).apply { isFillViewport = true }
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -152,6 +163,7 @@ class MainActivity : Activity(), TimerCore.Listener {
                 0 -> buildTimerPage(box)
                 1 -> buildDetectPage(box)
                 2 -> buildOverlayPage(box)
+                3 -> buildScreenshotPage(box)
                 else -> buildThemePage(box)
             }
             page.addView(box)
@@ -458,6 +470,211 @@ class MainActivity : Activity(), TimerCore.Listener {
         ).apply { topMargin = dp(6) })
     }
 
+    private fun buildScreenshotPage(box: LinearLayout) {
+        box.addView(pageTitle("截图识别测试"))
+        box.addView(pageHint("选一张游戏截图，自动识别顶部左右名字和查克拉；\n也可在图上拖动框选左右查克拉区域，框选会保存并用于实机识别。"))
+
+        val pickBtn = Button(this).apply {
+            text = "选择游戏截图"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            background = roundedBackground(C_AUTO, 12f)
+            setOnClickListener { pickScreenshot() }
+        }
+        box.addView(pickBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(50)
+        ).apply { topMargin = dp(12) })
+
+        shotView = BoxSelectImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            minimumHeight = dp(200)
+            onBoxSelected = { side, norm ->
+                if (side == 0) roiLeft = norm else roiRight = norm
+                saveChakraRoi()
+                refreshShotStatus()
+            }
+        }
+        box.addView(shotView, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(260)
+        ).apply { topMargin = dp(10) })
+
+        val boxRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val leftBtn = Button(this).apply {
+            text = "框选左查克拉"
+            textSize = 13f
+            setOnClickListener { startBoxSelect(0) }
+        }
+        val rightBtn = Button(this).apply {
+            text = "框选右查克拉"
+            textSize = 13f
+            setOnClickListener { startBoxSelect(1) }
+        }
+        boxRow.addView(leftBtn, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            setMargins(dp(2), 0, dp(2), 0)
+        })
+        boxRow.addView(rightBtn, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            setMargins(dp(2), 0, dp(2), 0)
+        })
+        box.addView(boxRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+
+        val clearBtn = Button(this).apply {
+            text = "清除框选（用默认查克拉区域）"
+            textSize = 13f
+            setOnClickListener {
+                roiLeft = null
+                roiRight = null
+                shotView.boxLeft = null
+                shotView.boxRight = null
+                saveChakraRoi()
+                refreshShotStatus()
+            }
+        }
+        box.addView(clearBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(42)
+        ).apply { topMargin = dp(6) })
+
+        shotAnalyzeButton = Button(this).apply {
+            text = "识别这张图"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            background = roundedBackground(C_ACCENT, 12f)
+            setOnClickListener { analyzeScreenshot() }
+        }
+        box.addView(shotAnalyzeButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(50)
+        ).apply { topMargin = dp(10) })
+
+        shotStatus = TextView(this).apply {
+            setTextColor(C_MUTED)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            text = "请先选择一张游戏截图"
+        }
+        box.addView(shotStatus, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+
+        shotView.boxLeft = roiLeft
+        shotView.boxRight = roiRight
+    }
+
+    private fun pickScreenshot() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        try {
+            startActivityForResult(Intent.createChooser(intent, "选择游戏截图"), REQ_PICK_IMAGE)
+        } catch (e: Exception) {
+            Toast.makeText(this, "打不开图片选择器", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun startBoxSelect(side: Int) {
+        if (shotBitmap == null) {
+            Toast.makeText(this, "请先选择游戏截图", Toast.LENGTH_SHORT).show()
+            return
+        }
+        shotView.selectSide = side
+        Toast.makeText(
+            this,
+            if (side == 0) "在图上按住拖动，框出左边查克拉 4 颗菱形所在的横条"
+            else "在图上按住拖动，框出右边查克拉 4 颗菱形所在的横条",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private fun saveChakraRoi() {
+        prefs.edit()
+            .putString(ChakraCounter.KEY_ROI_LEFT, ChakraCounter.encode(roiLeft))
+            .putString(ChakraCounter.KEY_ROI_RIGHT, ChakraCounter.encode(roiRight))
+            .apply()
+        AutoDetector.setChakraRoi(roiLeft, roiRight)
+    }
+
+    private fun loadScreenshot(uri: Uri) {
+        try {
+            val raw = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            if (raw == null) {
+                Toast.makeText(this, "图片打不开", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val maxSide = 1600
+            val scaled = if (raw.width > maxSide || raw.height > maxSide) {
+                val ratio = maxSide.toFloat() / maxOf(raw.width, raw.height)
+                Bitmap.createScaledBitmap(
+                    raw,
+                    (raw.width * ratio).toInt().coerceAtLeast(1),
+                    (raw.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else raw
+            shotBitmap = scaled
+            shotView.setImageBitmap(scaled)
+            shotView.boxLeft = roiLeft
+            shotView.boxRight = roiRight
+            refreshShotStatus()
+        } catch (e: Exception) {
+            Toast.makeText(this, "读取图片失败：" + e.javaClass.simpleName, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun analyzeScreenshot() {
+        val bmp = shotBitmap
+        if (bmp == null) {
+            Toast.makeText(this, "请先选择游戏截图", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (shotBusy) return
+        shotBusy = true
+        shotAnalyzeButton.text = "识别中…"
+        shotStatus.text = "正在识别名字和查克拉…"
+        val l = roiLeft ?: ChakraCounter.DEFAULT_LEFT
+        val r = roiRight ?: ChakraCounter.DEFAULT_RIGHT
+        val cL = ChakraCounter.countSlots(bmp, l)
+        val cR = ChakraCounter.countSlots(bmp, r)
+        ScreenshotAnalyzer.analyzeOcr(bmp, myName) { res ->
+            runOnUiThread {
+                shotBusy = false
+                shotAnalyzeButton.text = "识别这张图"
+                val sideText = when {
+                    myName.isEmpty() -> "未填我方名字（请先到「计时」页填名字）"
+                    res.side == EnemyDetector.SIDE_LEFT -> "名字「$myName」在左 → 我方在左，敌方在右"
+                    res.side == EnemyDetector.SIDE_RIGHT -> "名字「$myName」在右 → 我方在右，敌方在左"
+                    else -> "没识别到我方名字「$myName」（看下面 OCR 原文）"
+                }
+                shotStatus.text = "OCR 左：${res.left.ifEmpty { "-" }}\n" +
+                    "OCR 右：${res.right.ifEmpty { "-" }}\n" +
+                    "识别我方：$sideText\n" +
+                    "查克拉：左 $cL / 4（${if (roiLeft != null) "已框选" else "默认区域"}）  右 $cR / 4（${if (roiRight != null) "已框选" else "默认区域"}）"
+            }
+        }
+    }
+
+    private fun refreshShotStatus() {
+        if (!::shotStatus.isInitialized) return
+        val bmp = shotBitmap
+        if (bmp == null) {
+            shotStatus.text = "请先选择一张游戏截图"
+            return
+        }
+        val l = roiLeft ?: ChakraCounter.DEFAULT_LEFT
+        val r = roiRight ?: ChakraCounter.DEFAULT_RIGHT
+        val cL = ChakraCounter.countSlots(bmp, l)
+        val cR = ChakraCounter.countSlots(bmp, r)
+        shotStatus.text = "已选图 ${bmp.width}x${bmp.height}；点「识别这张图」识别名字和查克拉\n" +
+            "当前查克拉：左 $cL / 4（${if (roiLeft != null) "已框选" else "默认区域"}）  右 $cR / 4（${if (roiRight != null) "已框选" else "默认区域"}）"
+    }
+
     private fun buildThemePage(box: LinearLayout) {
         box.addView(pageTitle("鲸娘 · 大肥鱼主题"))
 
@@ -489,7 +706,7 @@ class MainActivity : Activity(), TimerCore.Listener {
                 "2. 「识别」页开启自动识别并授权录屏\n" +
                 "3. 「悬浮窗」页开启悬浮条并调大小颜色\n" +
                 "4. 回到游戏，画面顶部名字栏保持可见\n\n" +
-                "版本：2.4"
+                "版本：2.5"
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -613,6 +830,12 @@ class MainActivity : Activity(), TimerCore.Listener {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PICK_IMAGE) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                loadScreenshot(data.data!!)
+            }
+            return
+        }
         if (requestCode != REQ_PROJECTION) return
         if (resultCode != RESULT_OK || data == null) {
             Toast.makeText(this, "没有授权录屏，自动识别没开启", Toast.LENGTH_SHORT).show()
@@ -767,6 +990,7 @@ class MainActivity : Activity(), TimerCore.Listener {
 
     companion object {
         private const val REQ_PROJECTION = 41
+        private const val REQ_PICK_IMAGE = 42
         private const val C_BG = 0xFF0B1B3A.toInt()
         private const val C_CARD = 0xFF173A6B.toInt()
         private const val C_ACCENT = 0xFF8FB8FF.toInt()
