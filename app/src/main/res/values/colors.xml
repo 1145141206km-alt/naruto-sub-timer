@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ocean_deep">#062A3A</color>
+    <color name="ocean_bg">#0A4D68</color>
+    <color name="ocean_mid">#088395</color>
+    <color name="ocean_aqua">#2EC4B6</color>
+    <color name="ocean_foam">#B8F2E6</color>
+    <color name="fish_orange">#FF9F1C</color>
+    <color name="fish_yellow">#FFBF69</color>
+    <color name="fish_cream">#FFF3D6</color>
+</resources>
