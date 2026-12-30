@@ -52,6 +52,14 @@ class EnemyDetector {
         sideDetected = true
     }
 
+    /** 设置用户框选的查克拉区域（归一化到游戏画面带：x,y 相对游戏带左上角）。 */
+    fun setChakraRoi(left: FloatArray?, right: FloatArray?) {
+        customRoiL = if (left != null && left.size == 4) left.copyOf() else null
+        customRoiR = if (right != null && right.size == 4) right.copyOf() else null
+        candL = -1; candR = -1; stableL = -1; stableR = -1
+        candCountL = 0; candCountR = 0
+    }
+
     /** 名字尚未识别出来时关闭按颜色猜方位的查克拉判定，避免误触发。 */
     fun setMySide(side: Int) {
         if (side == SIDE_LEFT || side == SIDE_RIGHT) {
@@ -96,6 +104,8 @@ class EnemyDetector {
 
     private var hudValidFrames = 0
     private var frameCount = 0
+    private var customRoiL: FloatArray? = null
+    private var customRoiR: FloatArray? = null
     private var rBuf = IntArray(0)
     private var gBuf = IntArray(0)
     private var bBuf = IntArray(0)
@@ -222,34 +232,23 @@ class EnemyDetector {
         frameCount++
 
         // ---------- 1. 查克拉菱形计数（血条下方的小菱形） ----------
-        val chakraMask = BooleanArray(gw * gh)
-        val chTop = 0
         val chBottom = (gh * 0.34f).toInt().coerceAtMost(gh)
-        for (gy in chTop until chBottom) {
-            val off = gy * gw
-            for (gx in 0 until gw) {
-                val r = rBuf[off + gx]
-                val g = gBuf[off + gx]
-                val b = bBuf[off + gx]
-                val mx = Math.max(r, Math.max(g, b))
-                val mn = Math.min(r, Math.min(g, b))
-                val sat = mx - mn
-                val lum = (r * 299 + g * 587 + b * 114) / 1000
-                chakraMask[off + gx] = sat > 40 && lum > 100
-            }
-        }
-        val chakraComps = label(chakraMask, gw, gh, chTop, chBottom, 4)
         var cL = 0
         var cR = 0
-        for (c in chakraComps) {
-            val bw = c.bw
-            val bh = c.bh
-            if (bw < gw * 0.006f || bw > gw * 0.06f) continue
-            if (bh < gw * 0.006f || bh > gw * 0.10f) continue
-            val aspect = bw.toFloat() / bh.coerceAtLeast(1)
-            if (aspect < 0.5f || aspect > 2.2f) continue
-            if (c.fill < 0.30f) continue
-            if (c.cx < gw / 2f) cL++ else cR++
+        if (customRoiL != null || customRoiR != null) {
+            // 用户框选了查克拉区域：按横向 4 槽统计亮色菱形
+            if (customRoiL != null) cL = countChakraSlots(customRoiL!!, gw, gh)
+            if (customRoiR != null) cR = countChakraSlots(customRoiR!!, gw, gh)
+            if (customRoiL == null || customRoiR == null) {
+                // 只框了一边时，另一边仍用通用检测兜底
+                val fallback = countChakraComponents(gw, gh, chBottom)
+                if (customRoiL == null) cL = fallback.first
+                if (customRoiR == null) cR = fallback.second
+            }
+        } else {
+            val fallback = countChakraComponents(gw, gh, chBottom)
+            cL = fallback.first
+            cR = fallback.second
         }
         val chakraOk = (cL in 1..4 || cR in 1..4)
         if (chakraOk) hudValidFrames++
@@ -411,6 +410,70 @@ class EnemyDetector {
             lastLogAt = NEVER
         }
         return Result(true, triggered, reason, cL, cR, score, redX, redY, blueX, blueY)
+    }
+
+    private fun countChakraComponents(gw: Int, gh: Int, chBottom: Int): Pair<Int, Int> {
+        val chakraMask = BooleanArray(gw * gh)
+        for (gy in 0 until chBottom) {
+            val off = gy * gw
+            for (gx in 0 until gw) {
+                val r = rBuf[off + gx]
+                val g = gBuf[off + gx]
+                val b = bBuf[off + gx]
+                val mx = Math.max(r, Math.max(g, b))
+                val mn = Math.min(r, Math.min(g, b))
+                val sat = mx - mn
+                val lum = (r * 299 + g * 587 + b * 114) / 1000
+                chakraMask[off + gx] = sat > 40 && lum > 100
+            }
+        }
+        val comps = label(chakraMask, gw, gh, 0, chBottom, 4)
+        var cL = 0
+        var cR = 0
+        for (c in comps) {
+            val bw = c.bw
+            val bh = c.bh
+            if (bw < gw * 0.006f || bw > gw * 0.06f) continue
+            if (bh < gw * 0.006f || bh > gw * 0.10f) continue
+            val aspect = bw.toFloat() / bh.coerceAtLeast(1)
+            if (aspect < 0.5f || aspect > 2.2f) continue
+            if (c.fill < 0.30f) continue
+            if (c.cx < gw / 2f) cL++ else cR++
+        }
+        return cL to cR
+    }
+
+    /** 框选区域按横向 4 等分，每格里亮且高饱和的像素占比 >= 10% 算这一颗亮着。 */
+    private fun countChakraSlots(roi: FloatArray, gw: Int, gh: Int): Int {
+        val x0 = (roi[0] * gw).toInt().coerceIn(0, gw - 1)
+        val x1 = (roi[2] * gw).toInt().coerceIn(x0 + 1, gw)
+        val y0 = (roi[1] * gh).toInt().coerceIn(0, gh - 1)
+        val y1 = (roi[3] * gh).toInt().coerceIn(y0 + 1, gh)
+        val w = x1 - x0
+        if (w < 8 || y1 - y0 < 2) return 0
+        var lit = 0
+        for (i in 0 until 4) {
+            val sx0 = x0 + w * i / 4
+            val sx1 = x0 + w * (i + 1) / 4
+            var bright = 0
+            var total = 0
+            for (y in y0 until y1) {
+                val off = y * gw
+                for (x in sx0 until sx1) {
+                    val r = rBuf[off + x]
+                    val g = gBuf[off + x]
+                    val b = bBuf[off + x]
+                    val mx = Math.max(r, Math.max(g, b))
+                    val mn = Math.min(r, Math.min(g, b))
+                    val sat = mx - mn
+                    val lum = (r * 299 + g * 587 + b * 114) / 1000
+                    if (sat > 50 && lum > 130) bright++
+                    total++
+                }
+            }
+            if (total > 0 && bright.toFloat() / total >= 0.10f) lit++
+        }
+        return lit
     }
 
     private fun updateChakraStability(cL: Int, cR: Int, nowMs: Long) {
