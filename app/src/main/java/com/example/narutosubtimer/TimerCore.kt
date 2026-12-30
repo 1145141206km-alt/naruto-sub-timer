@@ -101,16 +101,18 @@ object TimerCore {
 
     fun doneAt(): Long = doneAt
 
-    fun start(byAuto: Boolean = false) {
+    fun start(byAuto: Boolean = false, elapsedOffsetMs: Long = 0L) {
         val ctx = appCtx ?: return
         cdSeconds = prefs(ctx).getInt(KEY_CD, DEFAULT_CD).coerceIn(MIN_CD, MAX_CD)
         durationMs = cdSeconds * 1000L
-        remainMs = durationMs
-        endAt = SystemClock.elapsedRealtime() + durationMs
+        val now = SystemClock.elapsedRealtime()
+        val offset = elapsedOffsetMs.coerceIn(0L, (durationMs - 100L).coerceAtLeast(0L))
+        remainMs = durationMs - offset
+        endAt = now + durationMs - offset
         mode = RUNNING
         doneAt = 0L
         lastStartByAuto = byAuto
-        lastStartAt = SystemClock.elapsedRealtime()
+        lastStartAt = now - offset
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         notifyListeners()
