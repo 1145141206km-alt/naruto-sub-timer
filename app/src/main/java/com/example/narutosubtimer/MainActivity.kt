@@ -234,8 +234,7 @@ class MainActivity : Activity(), TimerCore.Listener {
             0xFF6FA8FF.toInt(), // 海水蓝
             0xFF173A6B.toInt(), // 深海蓝
             0xFF0B1B3A.toInt(), // 夜空蓝
-            0xFF0B1B3A.toInt()  // 重复占位
-
+            0xFFFF9BB8.toInt()  // 鲸娘粉
         )
         for (c in palette) {
             val b = Button(this).apply {
